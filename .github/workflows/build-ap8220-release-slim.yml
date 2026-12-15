@@ -23,13 +23,20 @@ jobs:
       should_build: ${{ steps.check.outputs.should_build }}
       source_sha: ${{ steps.check.outputs.source_sha }}
       source_short: ${{ steps.check.outputs.source_short }}
+      openclash_sha: ${{ steps.check.outputs.openclash_sha }}
+      tailscale_sha: ${{ steps.check.outputs.tailscale_sha }}
+      tailscale_luci_sha: ${{ steps.check.outputs.tailscale_luci_sha }}
+      openvpn_sha: ${{ steps.check.outputs.openvpn_sha }}
+      inputs_sha: ${{ steps.check.outputs.inputs_sha }}
     steps:
       - name: Checkout build repository
         uses: actions/checkout@v5
 
-      - name: Check upstream Lean commit
+      - name: Check upstream build inputs
         id: check
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
 
@@ -42,28 +49,39 @@ jobs:
             exit 1
           fi
 
-          LAST_BUILT=""
-          if [ -f .github/last-lede-commit-wifi ]; then
-            LAST_BUILT="$(cat .github/last-lede-commit-wifi | tr -d '[:space:]')"
-          fi
-
-          echo "Latest Lean commit: $LATEST_SHA"
-          echo "Last built commit:  ${LAST_BUILT:-none}"
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            SHOULD_BUILD="true"
-            echo "Manual run: force build."
-          elif [ "$LATEST_SHA" != "$LAST_BUILT" ]; then
-            SHOULD_BUILD="true"
-            echo "Lean source changed: build required."
+          # Track only the relevant package paths, not every packages-feed commit.
+          OPENCLASH_SHA="$(git ls-remote https://github.com/vernesong/OpenClash.git refs/heads/master | awk '{print $1}')"
+          TAILSCALE_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/tailscale&per_page=1' --jq '.[0].sha')"
+          OPENVPN_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/openvpn&per_page=1' --jq '.[0].sha')"
+          TAILSCALE_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=openwrt-25.12&path=applications/luci-app-tailscale-community&per_page=1' --jq '.[0].sha')"
+          for sha in "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid upstream SHA: $sha"; exit 1; }
+          done
+          # Require the upstream 25.12 fix for GHSA-xwc5-mx58-rh35.
+          FIX_SHA="$(gh api repos/openwrt/luci/commits/756692b --jq .sha)"
+          [[ "$FIX_SHA" =~ ^[0-9a-f]{40}$ ]]
+          FIX_STATUS="$(gh api "repos/openwrt/luci/compare/$FIX_SHA...$TAILSCALE_LUCI_SHA" --jq .status)"
+          case "$FIX_STATUS" in
+            ahead|identical) ;;
+            *) echo "ERROR: Tailscale LuCI source does not include required security fix"; exit 1 ;;
+          esac
+          WORKFLOW_SHA="$(sha256sum .github/workflows/build-ap8220-release-slim.yml | awk '{print $1}')"
+          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" | sha256sum | awk '{print $1}')"
+          LAST_BUILT="$(cat .github/last-lede-inputs-wifi 2>/dev/null || true)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$INPUTS_SHA" != "$LAST_BUILT" ]; then
+            SHOULD_BUILD=true
           else
-            SHOULD_BUILD="false"
-            echo "Lean source unchanged: skip build."
+            SHOULD_BUILD=false
           fi
-
+          echo "Lean=$LATEST_SHA OpenClash=$OPENCLASH_SHA Tailscale=$TAILSCALE_SHA OpenVPN=$OPENVPN_SHA TailscaleLuCI=$TAILSCALE_LUCI_SHA"
           echo "should_build=$SHOULD_BUILD" >> "$GITHUB_OUTPUT"
           echo "source_sha=$LATEST_SHA" >> "$GITHUB_OUTPUT"
           echo "source_short=${LATEST_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          echo "openclash_sha=$OPENCLASH_SHA" >> "$GITHUB_OUTPUT"
+          echo "tailscale_sha=$TAILSCALE_SHA" >> "$GITHUB_OUTPUT"
+          echo "tailscale_luci_sha=$TAILSCALE_LUCI_SHA" >> "$GITHUB_OUTPUT"
+          echo "openvpn_sha=$OPENVPN_SHA" >> "$GITHUB_OUTPUT"
+          echo "inputs_sha=$INPUTS_SHA" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build AP8220 firmware
@@ -77,6 +95,11 @@ jobs:
       SOURCE_REPO: https://github.com/coolsnowwolf/lede.git
       SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
       SOURCE_SHORT: ${{ needs.check.outputs.source_short }}
+      OPENCLASH_SHA: ${{ needs.check.outputs.openclash_sha }}
+      TAILSCALE_SHA: ${{ needs.check.outputs.tailscale_sha }}
+      TAILSCALE_LUCI_SHA: ${{ needs.check.outputs.tailscale_luci_sha }}
+      OPENVPN_SHA: ${{ needs.check.outputs.openvpn_sha }}
+      INPUTS_SHA: ${{ needs.check.outputs.inputs_sha }}
 
     steps:
       - name: Checkout build repository
@@ -134,7 +157,10 @@ jobs:
           set -euxo pipefail
           cd openwrt
           mkdir -p package/custom
-          git clone --depth=1 https://github.com/vernesong/OpenClash.git /tmp/OpenClash
+          git init /tmp/OpenClash
+          git -C /tmp/OpenClash fetch --depth=1 https://github.com/vernesong/OpenClash.git "$OPENCLASH_SHA"
+          git -C /tmp/OpenClash checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/OpenClash rev-parse HEAD)" = "$OPENCLASH_SHA"
           cp -r /tmp/OpenClash/luci-app-openclash package/custom/luci-app-openclash
           test -f package/custom/luci-app-openclash/Makefile
 
@@ -144,7 +170,63 @@ jobs:
           set -euxo pipefail
           cd openwrt
           ./scripts/feeds update -a
+
+          # Replace only two complete package recipes (including patches/init/config).
+          # Keep Lean's base system, LuCI, Go toolchain and NSS packages unchanged.
+          git init /tmp/openwrt-vpn-packages
+          for spec in "tailscale:$TAILSCALE_SHA" "openvpn:$OPENVPN_SHA"; do
+            pkg="${spec%%:*}"
+            sha="${spec#*:}"
+            git -C /tmp/openwrt-vpn-packages fetch --depth=1 https://github.com/openwrt/packages.git "$sha"
+            test "$(git -C /tmp/openwrt-vpn-packages rev-parse FETCH_HEAD)" = "$sha"
+            test -f "feeds/packages/net/$pkg/Makefile"
+            rm -rf "feeds/packages/net/$pkg"
+            git -C /tmp/openwrt-vpn-packages archive "$sha" "net/$pkg" | tar -xf - -C feeds/packages
+            test -f "feeds/packages/net/$pkg/Makefile"
+          done
+          # Overlay only the official Tailscale LuCI application, retaining Lean's luci.mk.
+          TS_LUCI_PATH=applications/luci-app-tailscale-community
+          git init /tmp/openwrt-tailscale-luci
+          git -C /tmp/openwrt-tailscale-luci fetch --depth=1 https://github.com/openwrt/luci.git "$TAILSCALE_LUCI_SHA"
+          test "$(git -C /tmp/openwrt-tailscale-luci rev-parse FETCH_HEAD)" = "$TAILSCALE_LUCI_SHA"
+          test -f feeds/luci/luci.mk
+          rm -rf "feeds/luci/$TS_LUCI_PATH"
+          git -C /tmp/openwrt-tailscale-luci archive "$TAILSCALE_LUCI_SHA" "$TS_LUCI_PATH" | tar -xf - -C feeds/luci
+          test -f "feeds/luci/$TS_LUCI_PATH/Makefile"
+          # Rebuild the feed indexes after replacing recipes; do not update feeds again.
+          ./scripts/feeds update -i packages luci
           ./scripts/feeds install -a
+
+          version() { sed -nE 's/^PKG_VERSION[[:space:]]*:?=[[:space:]]*([^[:space:]]+).*/\1/p' "$1"; }
+          TS_VERSION="$(version feeds/packages/net/tailscale/Makefile)"
+          OVPN_VERSION="$(version feeds/packages/net/openvpn/Makefile)"
+          OC_VERSION="$(version package/custom/luci-app-openclash/Makefile)"
+          for v in "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION"; do
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected version: $v"; exit 1; }
+          done
+          # Tailscale's even minor versions are stable releases; reject regressions.
+          ts_minor="$(cut -d. -f2 <<< "$TS_VERSION")"
+          (( 10#$ts_minor % 2 == 0 ))
+          test "$(printf '%s\n' 1.106.5 "$TS_VERSION" | sort -V | head -1)" = 1.106.5
+          test "$(printf '%s\n' 2.7.10 "$OVPN_VERSION" | sort -V | head -1)" = 2.7.10
+          # Fail if the installed feed links do not resolve to the intended recipes.
+          test "$(readlink -f package/feeds/packages/tailscale/Makefile)" = "$(realpath feeds/packages/net/tailscale/Makefile)"
+          test "$(readlink -f package/feeds/packages/openvpn/Makefile)" = "$(realpath feeds/packages/net/openvpn/Makefile)"
+          test "$(readlink -f package/feeds/luci/luci-app-tailscale-community/Makefile)" = "$(realpath feeds/luci/$TS_LUCI_PATH/Makefile)"
+          {
+            echo "lede=$SOURCE_SHA"
+            echo "openclash=$OPENCLASH_SHA version=$OC_VERSION"
+            echo "tailscale=$TAILSCALE_SHA version=$TS_VERSION"
+            echo "tailscale-luci=$TAILSCALE_LUCI_SHA repo=openwrt/luci branch=openwrt-25.12 package=luci-app-tailscale-community"
+            echo "openvpn=$OPENVPN_SHA version=$OVPN_VERSION"
+            echo "inputs=$INPUTS_SHA"
+            for feed in feeds/*; do
+              [ -d "$feed/.git" ] || continue
+              echo "feed/$(basename "$feed")=$(git -C "$feed" rev-parse HEAD)"
+            done
+          } > ../package-sources.txt
+          cat ../package-sources.txt
+          printf 'TS_VERSION=%s\nOVPN_VERSION=%s\nOC_VERSION=%s\n' "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION" >> "$GITHUB_ENV"
 
       - name: Generate optimized config
         shell: bash
@@ -166,7 +248,21 @@ jobs:
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-app-cpufreq=y
           CONFIG_PACKAGE_tailscale=y
+          CONFIG_PACKAGE_luci-app-tailscale-community=y
+          CONFIG_PACKAGE_rpcd-mod-ucode=y
+          CONFIG_PACKAGE_openvpn-openssl=y
+          CONFIG_PACKAGE_luci-app-openvpn=y
+          # V1 rescue tunnel uses userspace TUN; avoid DCO/backport and NSS VPN coupling.
+          # CONFIG_OPENVPN_openssl_ENABLE_DCO is not set
+          # CONFIG_PACKAGE_openvpn-mbedtls is not set
+          # CONFIG_PACKAGE_openvpn-wolfssl is not set
           CONFIG_PACKAGE_kmod-tun=y
+          CONFIG_PACKAGE_firewall4=y
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_dnsmasq_full_nftset=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-inet-diag=y
+          CONFIG_PACKAGE_luci-compat=y
 
           CONFIG_PACKAGE_ca-bundle=y
           CONFIG_PACKAGE_ca-certificates=y
@@ -198,7 +294,7 @@ jobs:
 
           # Lean may re-enable some default packages during defconfig.
           # In Lean/OpenWrt, ./scripts/config is a directory, not a config-edit executable.
-          # Therefore we edit .config directly AFTER defconfig and do NOT run defconfig again.
+          # Edit the expanded config, then normalize again and fail if dependencies undo the choices.
           python3 <<'PY'
           from pathlib import Path
           import re
@@ -272,6 +368,8 @@ jobs:
           cfg.write_text("\n".join(out) + "\n")
           PY
 
+          make defconfig
+
           echo "=== Selected AP8220 target ==="
           grep -E "CONFIG_TARGET_qualcommax|CONFIG_TARGET_qualcommax_ipq807x|CONFIG_TARGET_qualcommax_ipq807x_DEVICE_aliyun_ap8220" .config
 
@@ -287,6 +385,12 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-upnp=y' .config
           grep -q '^CONFIG_PACKAGE_luci-app-cpufreq=y' .config
           grep -q '^CONFIG_PACKAGE_tailscale=y' .config
+          for pkg in luci-app-tailscale-community rpcd-mod-ucode openvpn-openssl luci-app-openvpn firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat; do
+            grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || { echo "Missing required config: $pkg"; exit 1; }
+          done
+          if grep -Eq '^CONFIG_OPENVPN_openssl_ENABLE_DCO=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
+            echo "Unexpected OpenVPN variant or DCO enabled"; exit 1
+          fi
           grep -q '^CONFIG_PACKAGE_kmod-tun=y' .config
 
           if grep -Eq '^CONFIG_PACKAGE_(luci-app-ddns|ddns-scripts|luci-app-nlbwmon|nlbwmon|luci-app-bandwidthd|bandwidthd|luci-app-wol|etherwake|wol)=y' .config; then
@@ -329,6 +433,44 @@ jobs:
 
           exit "$BUILD_STATUS"
 
+      - name: Verify actual firmware manifest
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          import os, re
+
+          target = Path('openwrt/bin/targets/qualcommax/ipq807x')
+          manifests = [p for p in target.glob('*.manifest') if 'aliyun_ap8220' in p.name]
+          if not manifests:
+              raise SystemExit('AP8220 firmware manifest missing')
+          required = {'luci-app-openclash': os.environ['OC_VERSION'],
+                      'tailscale': os.environ['TS_VERSION'],
+                      'luci-app-tailscale-community': None, 'rpcd-mod-ucode': None,
+                      'openvpn-openssl': os.environ['OVPN_VERSION'],
+                      'luci-app-openvpn': None, 'kmod-tun': None,
+                      'firewall4': None, 'dnsmasq-full': None, 'kmod-nft-tproxy': None}
+          excluded = {'luci-app-ddns', 'ddns-scripts', 'luci-app-nlbwmon', 'nlbwmon',
+                      'luci-app-wol', 'etherwake', 'wol', 'openvpn-mbedtls', 'openvpn-wolfssl'}
+          required['ipq-wifi-aliyun_ap8220'] = None
+          wifi_prefixes = ()
+          for manifest in manifests:
+              packages = {}
+              for line in manifest.read_text().splitlines():
+                  name, sep, version = line.partition(' - ')
+                  if sep:
+                      packages[name.strip()] = version.strip()
+              for name, version in required.items():
+                  actual = packages.get(name)
+                  if actual is None or (version and not re.fullmatch(re.escape(version) + r'(?:[-+].*)?', actual)):
+                      raise SystemExit(f'{manifest}: {name} expected {version}, got {actual}')
+                  print(f'{name}: {actual}')
+              bad = sorted(n for n in packages if n in excluded or n.startswith(wifi_prefixes))
+              if bad:
+                  raise SystemExit(f'{manifest}: unexpected packages: {bad}')
+          PY
+
       - name: Prepare release assets
         if: success()
         shell: bash
@@ -358,12 +500,20 @@ jobs:
           cp openwrt/bin/targets/qualcommax/ipq807x/*.manifest release-assets/ 2>/dev/null || true
 
           echo "$SOURCE_SHA" > release-assets/lede-source-commit.txt
+          cp package-sources.txt release-assets/
+          (cd release-assets && sha256sum *.ubi *.bin > firmware.sha256)
 
           cat > release-assets/release-notes.md <<EOF
           AP8220 Lean LEDE Lite auto build
 
           Source repository: $SOURCE_REPO
           Source commit: $SOURCE_SHA
+          OpenClash: $OC_VERSION ($OPENCLASH_SHA)
+          Tailscale: $TS_VERSION ($TAILSCALE_SHA)
+          Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
+          OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, DCO disabled at build time
+          Input fingerprint: $INPUTS_SHA
+          Build candidate; runtime validation required. Mihomo core is not bundled.
           Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
 
           Included firmware files:
@@ -376,7 +526,8 @@ jobs:
           - version.buildinfo
           - sha256sums
           - lede-source-commit.txt
-          - *.manifest if generated
+          - *.manifest (verified before publication)
+          - package-sources.txt / firmware.sha256
 
           Explicitly excluded apps:
           - Dynamic DNS / luci-app-ddns
@@ -430,12 +581,17 @@ jobs:
 
           mkdir -p .github
           echo "$SOURCE_SHA" > .github/last-lede-commit-wifi
-
-          if git diff --quiet -- .github/last-lede-commit-wifi; then
-            echo "Marker already up to date."
+          echo "$INPUTS_SHA" > .github/last-lede-inputs-wifi
+          git add .github/last-lede-commit-wifi .github/last-lede-inputs-wifi
+          if git diff --cached --quiet; then
+            echo "Markers already up to date."
             exit 0
           fi
-
-          git add .github/last-lede-commit-wifi
-          git commit -m "Record last-lede-commit-wifi $SOURCE_SHORT"
-          git push origin HEAD:"$BRANCH"
+          git commit -m "Record AP8220 wifi build $SOURCE_SHORT"
+          # Retry if the other variant published its independent marker concurrently.
+          for attempt in 1 2 3; do
+            if git push origin HEAD:"$BRANCH"; then exit 0; fi
+            git fetch origin "$BRANCH"
+            git rebase "origin/$BRANCH"
+          done
+          exit 1
