@@ -1,0 +1,17 @@
+#!/bin/sh
+# Runs before S19qca-nss-ecm. Older images shipped auto + both fw4 flags.
+# LuCI records an explicit choice of None/software/hardware as disabled.
+engine="$(uci -q get ecm.global.acceleration_engine)"
+case "$engine" in
+	disabled) exit 0 ;;
+	auto|nss) ;;
+	'')
+		uci -q set ecm.global=ecm &&
+		uci -q set ecm.global.acceleration_engine=auto || exit 1
+		;;
+	*) logger -t qca-nss-ecm "Unknown engine, leaving firewall unchanged"; exit 0 ;;
+esac
+uci -q set 'firewall.@defaults[0].flow_offloading=0' &&
+uci -q set 'firewall.@defaults[0].flow_offloading_hw=0' || exit 1
+# /etc/init.d/boot commits all successful uci-defaults changes together.
+exit 0

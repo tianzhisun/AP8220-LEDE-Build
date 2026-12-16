@@ -1,0 +1,39 @@
+#!/bin/bash
+# Inspect the actual AP8220 sysupgrade rootfs before either variant can publish.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+tar -xOf "$1" sysupgrade-aliyun_ap8220/root > "$tmp/root.squashfs"
+unsquashfs -no-progress -d "$tmp/root" "$tmp/root.squashfs" \
+  etc/init.d/qca-nss-ecm etc/init.d/ucitrack etc/config/ecm \
+  etc/rc.d/S19qca-nss-ecm etc/rc.d/S80ucitrack \
+  etc/uci-defaults/zzzz-ap8220-nss usr/share/ucitrack/qca-nss-ecm.json \
+  usr/libexec/luci-firewall-status usr/share/rpcd/acl.d/luci-app-firewall.json \
+  www/luci-static/resources/view/firewall/zones.js
+cd "$tmp/root"
+cmp "$here/defaults" etc/uci-defaults/zzzz-ap8220-nss
+cmp "$here/qca-nss-ecm.json" usr/share/ucitrack/qca-nss-ecm.json
+test -x etc/rc.d/S19qca-nss-ecm
+test -x etc/rc.d/S80ucitrack
+test -x usr/libexec/luci-firewall-status
+grep -Fq 'acceleration_engine)' etc/init.d/qca-nss-ecm
+grep -Fq 'load_ecm "$mode"' etc/init.d/qca-nss-ecm
+grep -Eq "option[[:space:]]+acceleration_engine[[:space:]]+'auto'" etc/config/ecm
+grep -Fq 'ecm_available=true' usr/libexec/luci-firewall-status
+grep -Fq '/usr/share/ucitrack/qca-nss-ecm.json' usr/libexec/luci-firewall-status
+for token in 'Qualcomm NSS ECM acceleration' ecm_available acceleration_engine disabled flow_offloading_hw; do
+  grep -Fq "$token" www/luci-static/resources/view/firewall/zones.js
+done
+python3 - <<'PY'
+import json
+from pathlib import Path
+track = json.loads(Path('usr/share/ucitrack/qca-nss-ecm.json').read_text())
+if track != {'config': 'ecm', 'init': 'qca-nss-ecm'}:
+    raise SystemExit('Incorrect ECM reload mapping')
+acl = json.loads(Path('usr/share/rpcd/acl.d/luci-app-firewall.json').read_text())['luci-app-firewall']
+for action in ('read', 'write'):
+    if 'ecm' not in acl[action]['uci']:
+        raise SystemExit(f'Missing LuCI ECM {action} access')
+PY
+echo 'Verified AP8220 NSS management in sysupgrade rootfs'

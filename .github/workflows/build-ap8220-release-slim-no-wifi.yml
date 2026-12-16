@@ -66,7 +66,8 @@ jobs:
           esac
           WORKFLOW_SHA="$(sha256sum .github/workflows/build-ap8220-release-slim-no-wifi.yml | awk '{print $1}')"
           PHY_PATCH_SHA="$(sha256sum patches/002-ap8220-phy-reset-delay.patch | cut -d ' ' -f1)"
-          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$PHY_PATCH_SHA" | sha256sum | awk '{print $1}')"
+          NSS_SHA="$(git rev-parse HEAD:nss)"
+          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$PHY_PATCH_SHA" "$NSS_SHA" | sha256sum | awk '{print $1}')"
           LAST_BUILT="$(cat .github/last-lede-inputs-nowifi 2>/dev/null || true)"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$INPUTS_SHA" != "$LAST_BUILT" ]; then
             SHOULD_BUILD=true
@@ -291,6 +292,15 @@ jobs:
           cat ../package-sources.txt
           printf 'TS_VERSION=%s\nOVPN_VERSION=%s\nOC_VERSION=%s\n' "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION" >> "$GITHUB_ENV"
 
+      - name: Integrate AP8220 NSS ECM management
+        shell: bash
+        working-directory: openwrt
+        run: |
+          set -euo pipefail
+          bash ../nss/prepare.sh
+          bash ../nss/test.sh
+          node ../nss/test-selector.js
+
       - name: Generate optimized config
         shell: bash
         run: |
@@ -321,6 +331,8 @@ jobs:
           # CONFIG_PACKAGE_openvpn-wolfssl is not set
           CONFIG_PACKAGE_kmod-tun=y
           CONFIG_PACKAGE_firewall4=y
+          CONFIG_PACKAGE_kmod-qca-nss-ecm=y
+          CONFIG_PACKAGE_nss-firmware-ipq8074=y
           CONFIG_PACKAGE_dnsmasq-full=y
           CONFIG_PACKAGE_dnsmasq_full_nftset=y
           CONFIG_PACKAGE_kmod-nft-tproxy=y
@@ -581,6 +593,10 @@ jobs:
                       'openvpn-openssl': os.environ['OVPN_VERSION'],
                       'luci-app-openvpn': None, 'kmod-tun': None,
                       'firewall4': None, 'dnsmasq-full': None, 'kmod-nft-tproxy': None}
+          required.update(dict.fromkeys((
+              'luci-app-firewall', 'luci-base', 'kmod-qca-nss-ecm', 'kmod-qca-nss-drv',
+              'kmod-qca-nss-dp', 'kmod-qca-ssdk', 'nss-firmware-ipq8074',
+              'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr', 'kmod-qca-nss-drv-pppoe')))
           excluded = {'luci-app-ddns', 'ddns-scripts', 'luci-app-nlbwmon', 'nlbwmon',
                       'luci-app-wol', 'etherwake', 'wol', 'openvpn-mbedtls', 'openvpn-wolfssl'}
           excluded.update({'ipq-wifi-aliyun_ap8220', 'wireless-regdb', 'iw', 'iw-full', 'iwinfo',
@@ -601,6 +617,10 @@ jobs:
               if bad:
                   raise SystemExit(f'{manifest}: unexpected packages: {bad}')
           PY
+
+      - name: Verify NSS management in sysupgrade image
+        shell: bash
+        run: bash nss/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
 
       - name: Prepare release assets
         if: success()
@@ -644,6 +664,8 @@ jobs:
           Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
           OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, DCO disabled at build time
           AP8220 QCA8081: 10 ms reset deassertion delay on both PHYs (runtime validation required)
+          NSS ECM Auto is the default. Older Auto configurations migrate with fw4 flow offloading off.
+          Select Qualcomm NSS ECM acceleration in LuCI Firewall to enable it. None disables ECM.
           Input fingerprint: $INPUTS_SHA
           Build candidate; runtime validation required. Mihomo core is not bundled.
           Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
