@@ -1,27 +1,7 @@
 --- a/package/qca/qca-nss-ecm/files/qca-nss-ecm.init
 +++ b/package/qca/qca-nss-ecm/files/qca-nss-ecm.init
-@@ -33,5 +33,5 @@
- 		;;
- 	*)
--		echo 'uci_option_acceleration_engine is invalid'
-+		return 1
- 	esac
- }
-@@ -69,5 +69,5 @@
- load_ecm() {
- 	[ -d /sys/module/ecm ] || {
--		insmod ecm front_end_selection=$(get_front_end_mode)
-+		insmod ecm front_end_selection="$1" || return 1
- 	}
- 
-@@ -75,5 +75,5 @@
- 		echo 24 > /sys/kernel/debug/ecm/ecm_classifier_default/accel_delay_pkts
- 
--	support_bridge && enable_bridge_filtering
-+	if support_bridge; then enable_bridge_filtering; fi
- }
- 
-@@ -94,11 +94,34 @@
+@@ -99,21 +99,39 @@
+ 	    echo 1 > /sys/kernel/debug/ecm/ecm_db/defunct_all
  		sleep 5
  
 -		rmmod ecm
@@ -36,25 +16,29 @@
 +}
 +
  start() {
--	load_ecm
-+	local mode
-+	# Reload stops the old engine first. Keep the service enabled
-+	# even when ECM is off so ucitrack can switch it back on.
-+	if [ "$(uci -q get ecm.global.acceleration_engine)" = disabled ]; then
-+		stop
-+		return $?
-+	fi
+ 	local mode
+ 
+-	mode="$(get_front_end_mode)" || return 1
 +	mode="$(get_front_end_mode)" || {
-+		logger -t qca-nss-ecm "Invalid acceleration engine"
 +		stop
 +		return 1
 +	}
+ 	# Keep the init script enabled so ucitrack can re-enable ECM.
+ 	if [ "$mode" = disabled ]; then
+ 		stop
+ 		return $?
+ 	fi
+ 
++	# Keep ECM and fw4 flow offloading from competing for the same flows.
 +	case "$(uci -q get 'firewall.@defaults[0].flow_offloading')" in
 +		0|off|false|no|'') ;;
-+		*) logger -t qca-nss-ecm "Firewall flow offloading active, skipping ECM"
-+		   stop
-+		   return $? ;;
++		*)
++			logger -t qca-nss-ecm "Firewall flow offloading active, skipping ECM"
++			stop
++			return $?
++			;;
 +	esac
-+	load_ecm "$mode" || return 1
++
+ 	load_ecm "$mode" || return 1
  
  	# If the acceleration engine is NSS, enable wifi redirect

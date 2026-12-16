@@ -13,11 +13,10 @@ unsquashfs -no-progress -d "$tmp/root" "$tmp/root.squashfs" \
   www/luci-static/resources/view/firewall/zones.js
 cd "$tmp/root"
 cmp "$here/defaults" etc/uci-defaults/zzzz-ap8220-nss
-cmp "$here/qca-nss-ecm.json" usr/share/ucitrack/qca-nss-ecm.json
 test -x etc/rc.d/S19qca-nss-ecm
 test -x etc/rc.d/S80ucitrack
 test -x usr/libexec/luci-firewall-status
-grep -Fq 'acceleration_engine)' etc/init.d/qca-nss-ecm
+grep -Fq 'Firewall flow offloading active, skipping ECM' etc/init.d/qca-nss-ecm
 grep -Fq 'load_ecm "$mode"' etc/init.d/qca-nss-ecm
 grep -Eq "option[[:space:]]+acceleration_engine[[:space:]]+'auto'" etc/config/ecm
 grep -Fq 'ecm_available=true' usr/libexec/luci-firewall-status

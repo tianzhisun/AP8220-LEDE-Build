@@ -65,10 +65,9 @@ jobs:
             *) echo "ERROR: Tailscale LuCI source does not include required security fix"; exit 1 ;;
           esac
           WORKFLOW_SHA="$(sha256sum .github/workflows/build-ap8220-release-slim-no-wifi.yml | awk '{print $1}')"
-          PHY_PATCH_SHA="$(sha256sum patches/002-ap8220-phy-reset-delay.patch | cut -d ' ' -f1)"
           NSS_SHA="$(git rev-parse HEAD:nss)"
           CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
-          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$PHY_PATCH_SHA" "$NSS_SHA" "$CACHE_SHA" | sha256sum | awk '{print $1}')"
+          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$NSS_SHA" "$CACHE_SHA" | sha256sum | awk '{print $1}')"
           LAST_BUILT="$(cat .github/last-lede-inputs-nowifi 2>/dev/null || true)"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$INPUTS_SHA" != "$LAST_BUILT" ]; then
             SHOULD_BUILD=true
@@ -141,22 +140,7 @@ jobs:
           git checkout --detach "$SOURCE_SHA"
           git log -1 --oneline
 
-      - name: Apply and verify AP8220 QCA8081 reset delay
-        shell: bash
-        working-directory: openwrt
-        run: |
-          set -euo pipefail
-          patch_file="../patches/002-ap8220-phy-reset-delay.patch"
-          if git apply --check --reverse "$patch_file" 2>/dev/null; then
-            echo "AP8220 PHY delay already present"
-          else
-            git apply --check "$patch_file"
-            git apply "$patch_file"
-          fi
-          git apply --check --reverse "$patch_file"
-          echo "Verified 10 ms reset deassertion delay on PHY 24 and 28"
-
-      - name: Verify AP8220 support
+      - name: Verify AP8220 support and upstream PHY delays
         shell: bash
         run: |
           set -euxo pipefail
@@ -164,6 +148,14 @@ jobs:
           grep -R "define Device/aliyun_ap8220" target/linux/qualcommax/image -n
           grep -R "aliyun,ap8220" target/linux/qualcommax -n
           grep -R "ipq-wifi-aliyun_ap8220" package target/linux -n || true
+          dts=target/linux/qualcommax/dts/ipq8071-ap8220.dts
+          for phy in 24 28; do
+            if ! sed -n "/ethernet-phy@$phy[[:space:]]*{/,/^[[:space:]]*};/p" "$dts" |
+                grep -Eq '^[[:space:]]*reset-deassert-us[[:space:]]*=[[:space:]]*<10000>[[:space:]]*;'; then
+              echo "::error::AP8220 QCA8081 PHY $phy is missing its upstream 10 ms reset delay"
+              exit 1
+            fi
+          done
 
       - name: Patch AP8220 profile to remove WiFi default packages
         shell: bash
