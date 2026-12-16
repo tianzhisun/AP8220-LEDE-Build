@@ -1,0 +1,98 @@
+name: AP8220 LEDE build caches
+description: Restore separate compiler caches and a shared local source mirror
+inputs:
+  variant:
+    description: wifi or nowifi
+    required: true
+  fingerprint:
+    description: Workflow build input hash
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check final config and compute cache keys
+      id: keys
+      shell: bash
+      working-directory: openwrt
+      env:
+        VARIANT: ${{ inputs.variant }}
+      run: |
+        set -euo pipefail
+        grep -qx 'CONFIG_CCACHE=y' .config || { echo "::error::ccache disabled after defconfig"; exit 1; }
+        grep -qx 'CONFIG_CCACHE_DIR=""' .config
+        case "$VARIANT" in wifi|nowifi) ;; *) exit 1 ;; esac
+        toolchain=$(git rev-parse HEAD:toolchain HEAD:tools/ccache | sha256sum | cut -d' ' -f1)
+        echo "prefix=ap8220-cc-v1-ubuntu22-$RUNNER_ARCH-$VARIANT-$toolchain-" >> "$GITHUB_OUTPUT"
+        echo "mirror=ap8220-src-v1-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+        echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+
+    - name: Restore compiler objects and save a new snapshot on success
+      id: compiler
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: openwrt/.ccache
+        key: ${{ steps.keys.outputs.prefix }}${{ inputs.fingerprint }}
+        restore-keys: |
+          ${{ steps.keys.outputs.prefix }}
+
+    - name: Restore shared source archives
+      id: sources
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: .lede-sources
+        key: ${{ steps.keys.outputs.mirror }}
+
+    - name: Prepare local download mirror and reset statistics
+      shell: bash
+      env:
+        CC_HIT: ${{ steps.compiler.outputs.cache-hit }}
+        SRC_HIT: ${{ steps.sources.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$CCACHE_DIR"
+        ccache --zero-stats
+        if [[ "$SRC_HIT" == true && -d .lede-sources ]]; then
+          # Let LEDE download.pl apply normal recipe hashes before populating dl/.
+          echo "DOWNLOAD_MIRROR=file://$GITHUB_WORKSPACE/.lede-sources" >> "$GITHUB_ENV"
+        fi
+        case "$CC_HIT" in true) result=exact ;; false) result=prefix ;; *) result=cold ;; esac
+        echo "Compiler cache ($result), source mirror hit: ${SRC_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Download sources
+      shell: bash
+      working-directory: openwrt
+      run: make download -j8 || make download -j1 V=s
+
+    - name: Collect at most 1400 MiB of source archives on a cold run
+      if: steps.sources.outputs.cache-hit != 'true'
+      id: collect
+      shell: bash
+      continue-on-error: true
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+        import os
+        mirror = Path('.lede-sources')
+        mirror.mkdir(exist_ok=True)
+        budget = 1400 * 1024**2
+        archives = [p for p in Path('openwrt/dl').iterdir()
+                    if not p.is_symlink() and p.is_file()
+                    and p.name.endswith(('.tar.gz', '.tar.bz2', '.tar.xz', '.tar.zst', '.tgz', '.zip'))]
+        for p in sorted(archives, key=lambda p: p.stat().st_size, reverse=True):
+            size = p.stat().st_size
+            if 0 < size <= budget:
+                os.link(p, mirror / p.name)
+                budget -= size
+        PY
+        du -sh .lede-sources
+
+    - name: Save first successful download of the month
+      if: steps.collect.outcome == 'success'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: .lede-sources
+        key: ${{ steps.keys.outputs.mirror }}

@@ -68,7 +68,8 @@ jobs:
           WORKFLOW_SHA="$(sha256sum .github/workflows/build-ap8220-release-slim.yml | awk '{print $1}')"
           PHY_PATCH_SHA="$(sha256sum patches/002-ap8220-phy-reset-delay.patch | cut -d ' ' -f1)"
           NSS_SHA="$(git rev-parse HEAD:nss)"
-          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$PHY_PATCH_SHA" "$NSS_SHA" | sha256sum | awk '{print $1}')"
+          CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
+          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$PHY_PATCH_SHA" "$NSS_SHA" "$CACHE_SHA" | sha256sum | awk '{print $1}')"
           LAST_BUILT="$(cat .github/last-lede-inputs-wifi 2>/dev/null || true)"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$INPUTS_SHA" != "$LAST_BUILT" ]; then
             SHOULD_BUILD=true
@@ -297,6 +298,7 @@ jobs:
           CONFIG_PACKAGE_curl=y
 
           CONFIG_PACKAGE_ipq-wifi-aliyun_ap8220=y
+          CONFIG_DEVEL=y
           CONFIG_CCACHE=y
 
           # Keep LuCI as HTTP only for now to avoid libustream SSL backend clashes.
@@ -433,12 +435,11 @@ jobs:
             exit 1
           fi
 
-      - name: Download sources
-        shell: bash
-        run: |
-          set -euxo pipefail
-          cd openwrt
-          make download -j8 || make download -j1 V=s
+      - name: Restore LEDE caches and download sources
+        uses: ./.github/actions/lede-cache
+        with:
+          variant: wifi
+          fingerprint: ${{ needs.check.outputs.inputs_sha }}
 
       - name: Build firmware
         shell: bash
@@ -460,6 +461,23 @@ jobs:
           find bin/targets/qualcommax/ipq807x -maxdepth 3 -type f | sort || true
 
           exit "$BUILD_STATUS"
+
+      - name: Report compiler cache hits
+        if: always() && env.CCACHE_DIR != ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc=openwrt/staging_dir/host/bin/ccache
+          if [[ ! -x "$cc" ]]; then cc=ccache; fi
+          "$cc" --cleanup
+          {
+            echo '### LEDE ccache'
+            echo '```'
+            "$cc" --show-stats
+            du -sh "$CCACHE_DIR"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify actual firmware manifest
         shell: bash
