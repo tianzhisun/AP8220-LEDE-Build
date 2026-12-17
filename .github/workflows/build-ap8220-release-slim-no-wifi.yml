@@ -23,6 +23,8 @@ jobs:
       source_sha: ${{ steps.check.outputs.source_sha }}
       source_short: ${{ steps.check.outputs.source_short }}
       openclash_sha: ${{ steps.check.outputs.openclash_sha }}
+      ts_stable: ${{ steps.check.outputs.ts_stable }}
+      ts_hash: ${{ steps.check.outputs.ts_hash }}
       tailscale_sha: ${{ steps.check.outputs.tailscale_sha }}
       tailscale_luci_sha: ${{ steps.check.outputs.tailscale_luci_sha }}
       openvpn_sha: ${{ steps.check.outputs.openvpn_sha }}
@@ -76,7 +78,10 @@ jobs:
           WORKFLOW_SHA="$(sha256sum .github/workflows/build-ap8220-release-slim-no-wifi.yml | awk '{print $1}')"
           NSS_SHA="$(git rev-parse HEAD:nss)"
           CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
-          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$OVPN_TREE" "$NSS_SHA" "$CACHE_SHA" | sha256sum | awk '{print $1}')"
+          bash tailscale/stable.sh > "$RUNNER_TEMP/ts-stable"
+          cat "$RUNNER_TEMP/ts-stable" >> "$GITHUB_OUTPUT"
+          TS_INPUTS="$(git rev-parse HEAD:tailscale):$(sha256sum < "$RUNNER_TEMP/ts-stable")"
+          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$OVPN_TREE" "$NSS_SHA" "$CACHE_SHA" "$TS_INPUTS" | sha256sum | awk '{print $1}')"
           LAST_BUILT="$(cat .github/last-lede-inputs-nowifi 2>/dev/null || true)"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$INPUTS_SHA" != "$LAST_BUILT" ]; then
             SHOULD_BUILD=true
@@ -104,6 +109,8 @@ jobs:
       SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
       SOURCE_SHORT: ${{ needs.check.outputs.source_short }}
       OPENCLASH_SHA: ${{ needs.check.outputs.openclash_sha }}
+      TS_STABLE: ${{ needs.check.outputs.ts_stable }}
+      TS_HASH: ${{ needs.check.outputs.ts_hash }}
       TAILSCALE_SHA: ${{ needs.check.outputs.tailscale_sha }}
       TAILSCALE_LUCI_SHA: ${{ needs.check.outputs.tailscale_luci_sha }}
       OPENVPN_SHA: ${{ needs.check.outputs.openvpn_sha }}
@@ -137,7 +144,7 @@ jobs:
             fastjar flex g++ g++-multilib gawk gcc gcc-multilib gettext git gperf \
             haveged help2man intltool libelf-dev libglib2.0-dev libncurses5-dev \
             libssl-dev libtool libyaml-dev mkisofs msmtp ninja-build p7zip-full \
-            patch pkgconf python3 python3-pip python3-ply python3-docutils qemu-utils \
+            patch pkgconf python3 python3-pip python3-ply python3-docutils qemu-utils qemu-user \
             re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
             upx-ucl unzip vim wget xmlto xxd zlib1g-dev
 
@@ -239,7 +246,7 @@ jobs:
           cd openwrt
           ./scripts/feeds update -a
 
-          # Replace only two complete package recipes (including patches/init/config).
+          # Import OpenVPN and the OpenWrt Tailscale service files from pinned commits.
           # Keep Lean's base system, LuCI, Go toolchain and NSS packages unchanged.
           git init /tmp/openwrt-vpn-packages
           for spec in "tailscale:$TAILSCALE_SHA" "openvpn:$OPENVPN_SHA"; do
@@ -265,11 +272,12 @@ jobs:
           test "$(git -C /tmp/openwrt-tailscale-luci rev-parse FETCH_HEAD)" = "$OPENVPN_LUCI_SHA"
           bash ../openvpn/prepare.sh /tmp/openwrt-tailscale-luci "$OPENVPN_LUCI_SHA"
           # Rebuild the feed indexes after replacing recipes; do not update feeds again.
+          bash ../tailscale/prepare.sh
           ./scripts/feeds update -i packages luci
           ./scripts/feeds install -a
 
           version() { sed -nE 's/^PKG_VERSION[[:space:]]*:?=[[:space:]]*([^[:space:]]+).*/\1/p' "$1"; }
-          TS_VERSION="$(version feeds/packages/net/tailscale/Makefile)"
+          TS_VERSION="$(version feeds/packages/net/tailscale-official/Makefile)"
           OVPN_VERSION="$(version feeds/packages/net/openvpn/Makefile)"
           OC_VERSION="$(version package/custom/luci-app-openclash/Makefile)"
           for v in "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION"; do
@@ -278,10 +286,10 @@ jobs:
           # Tailscale's even minor versions are stable releases; reject regressions.
           ts_minor="$(cut -d. -f2 <<< "$TS_VERSION")"
           (( 10#$ts_minor % 2 == 0 ))
-          test "$(printf '%s\n' 1.106.5 "$TS_VERSION" | sort -V | head -1)" = 1.106.5
+          test "$(printf '%s\n' 1.106.6 "$TS_VERSION" | sort -V | head -1)" = 1.106.6
           test "$(printf '%s\n' 2.7.10 "$OVPN_VERSION" | sort -V | head -1)" = 2.7.10
           # Fail if the installed feed links do not resolve to the intended recipes.
-          test "$(readlink -f package/feeds/packages/tailscale/Makefile)" = "$(realpath feeds/packages/net/tailscale/Makefile)"
+          test "$(readlink -f package/feeds/packages/tailscale-official/Makefile)" = "$(realpath feeds/packages/net/tailscale-official/Makefile)"
           test "$(readlink -f package/feeds/packages/openvpn/Makefile)" = "$(realpath feeds/packages/net/openvpn/Makefile)"
           test "$(readlink -f package/feeds/luci/luci-app-tailscale-community/Makefile)" = "$(realpath feeds/luci/$TS_LUCI_PATH/Makefile)"
           test "$(readlink -f package/feeds/luci/luci-proto-openvpn/Makefile)" = "$(realpath feeds/luci/protocols/luci-proto-openvpn/Makefile)"
@@ -289,7 +297,7 @@ jobs:
             echo "openvpn-luci=$OPENVPN_LUCI_SHA repo=openwrt/luci branch=master package=luci-proto-openvpn"
             echo "lede=$SOURCE_SHA"
             echo "openclash=$OPENCLASH_SHA version=$OC_VERSION"
-            echo "tailscale=$TAILSCALE_SHA version=$TS_VERSION"
+            echo "tailscale=official-arm64 version=$TS_VERSION sha256=$TS_HASH init-feed=$TAILSCALE_SHA"
             echo "tailscale-luci=$TAILSCALE_LUCI_SHA repo=openwrt/luci branch=openwrt-25.12 package=luci-app-tailscale-community"
             echo "openvpn=$OPENVPN_SHA version=$OVPN_VERSION"
             echo "inputs=$INPUTS_SHA"
@@ -329,7 +337,8 @@ jobs:
           CONFIG_PACKAGE_luci-app-vlmcsd=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_luci-app-cpufreq=y
-          CONFIG_PACKAGE_tailscale=y
+          # CONFIG_PACKAGE_tailscale is not set
+          CONFIG_PACKAGE_tailscale-official=y
           CONFIG_PACKAGE_luci-app-tailscale-community=y
           CONFIG_PACKAGE_rpcd-mod-ucode=y
           CONFIG_PACKAGE_openvpn-openssl=y
@@ -529,7 +538,7 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-vlmcsd=y' .config
           grep -q '^CONFIG_PACKAGE_luci-app-upnp=y' .config
           grep -q '^CONFIG_PACKAGE_luci-app-cpufreq=y' .config
-          grep -q '^CONFIG_PACKAGE_tailscale=y' .config
+          grep -q '^CONFIG_PACKAGE_tailscale-official=y' .config
           for pkg in luci-app-tailscale-community rpcd-mod-ucode openvpn-openssl luci-proto-openvpn firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat; do
             grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || { echo "Missing required config: $pkg"; exit 1; }
           done
@@ -615,7 +624,7 @@ jobs:
           if not manifests:
               raise SystemExit('AP8220 firmware manifest missing')
           required = {'luci-app-openclash': os.environ['OC_VERSION'],
-                      'tailscale': os.environ['TS_VERSION'],
+                      'tailscale-official': os.environ['TS_VERSION'],
                       'luci-app-tailscale-community': None, 'rpcd-mod-ucode': None,
                       'openvpn-openssl': os.environ['OVPN_VERSION'],
                       'luci-proto-openvpn': None, 'kmod-tun': None,
@@ -624,7 +633,7 @@ jobs:
               'luci-app-firewall', 'luci-base', 'kmod-qca-nss-ecm', 'kmod-qca-nss-drv',
               'kmod-qca-nss-dp', 'kmod-qca-ssdk', 'nss-firmware-ipq8074',
               'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr', 'kmod-qca-nss-drv-pppoe')))
-          excluded = {'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts', 'luci-app-nlbwmon', 'nlbwmon',
+          excluded = {'tailscale', 'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts', 'luci-app-nlbwmon', 'nlbwmon',
                       'luci-app-wol', 'etherwake', 'wol', 'openvpn-mbedtls', 'openvpn-wolfssl'}
           excluded.update({'ipq-wifi-aliyun_ap8220', 'wireless-regdb', 'iw', 'iw-full', 'iwinfo',
                            'hostapd-common', 'kmod-cfg80211', 'kmod-mac80211', 'kmod-ath'})
@@ -648,6 +657,10 @@ jobs:
       - name: Verify NSS and OpenVPN management in sysupgrade image
         shell: bash
         run: bash nss/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
+
+      - name: Verify official ARM64 Tailscale, LuCI and remote updater
+        shell: bash
+        run: bash tailscale/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
 
       - name: Prepare release assets
         if: success()
@@ -687,7 +700,8 @@ jobs:
           Source repository: $SOURCE_REPO
           Source commit: $SOURCE_SHA
           OpenClash: $OC_VERSION ($OPENCLASH_SHA)
-          Tailscale: $TS_VERSION ($TAILSCALE_SHA)
+          Tailscale: $TS_VERSION (official ARM64, admin console updates enabled)
+          Tailscale archive SHA256: $TS_HASH (OpenWrt service files: $TAILSCALE_SHA)
           Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
           OpenVPN LuCI: luci-proto-openvpn ($OPENVPN_LUCI_SHA; openwrt/luci master), Network > Interfaces
           OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, DCO disabled at build time
