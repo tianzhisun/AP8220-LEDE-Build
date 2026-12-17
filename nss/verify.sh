@@ -10,6 +10,8 @@ unsquashfs -no-progress -d "$tmp/root" "$tmp/root.squashfs" \
   etc/rc.d/S19qca-nss-ecm etc/rc.d/S80ucitrack \
   etc/uci-defaults/zzzz-ap8220-nss usr/share/ucitrack/qca-nss-ecm.json \
   usr/libexec/luci-firewall-status usr/share/rpcd/acl.d/luci-app-firewall.json \
+  www/luci-static/resources/protocol/openvpn.js usr/share/rpcd/ucode/luci.openvpn.uc \
+  usr/share/rpcd/acl.d/luci-proto-openvpn.json lib/netifd/proto/openvpn.sh \
   www/luci-static/resources/view/firewall/zones.js
 cd "$tmp/root"
 cmp "$here/defaults" etc/uci-defaults/zzzz-ap8220-nss
@@ -36,3 +38,16 @@ for action in ('read', 'write'):
         raise SystemExit(f'Missing LuCI ECM {action} access')
 PY
 echo 'Verified AP8220 NSS management in sysupgrade rootfs'
+test -s www/luci-static/resources/protocol/openvpn.js
+test -s usr/share/rpcd/ucode/luci.openvpn.uc
+test -x lib/netifd/proto/openvpn.sh
+grep -q ovpnproto lib/netifd/proto/openvpn.sh
+python3 - <<'PY'
+import json
+from pathlib import Path
+acl = json.loads(Path('usr/share/rpcd/acl.d/luci-proto-openvpn.json').read_text())['luci-proto-openvpn']
+for access in ('read', 'write'):
+    if 'network' not in acl[access]['uci'] or 'luci.openvpn' not in acl[access]['ubus']:
+        raise SystemExit('OpenVPN network or RPC permission missing')
+PY
+echo 'Verified netifd OpenVPN protocol and LuCI files'

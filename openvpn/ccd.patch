@@ -1,0 +1,9 @@
+--- a/lib/netifd/proto/openvpn.sh
++++ b/lib/netifd/proto/openvpn.sh
+@@ -59 +59,5 @@
+-					[ -f "$v" ] || continue
++					if [ "$f" = client_config_dir ]; then
++						[ -d "$v" ] || continue
++					else
++						[ -f "$v" ] || continue
++					fi

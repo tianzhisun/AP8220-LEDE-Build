@@ -26,6 +26,7 @@ jobs:
       tailscale_sha: ${{ steps.check.outputs.tailscale_sha }}
       tailscale_luci_sha: ${{ steps.check.outputs.tailscale_luci_sha }}
       openvpn_sha: ${{ steps.check.outputs.openvpn_sha }}
+      openvpn_luci_sha: ${{ steps.check.outputs.openvpn_luci_sha }}
       inputs_sha: ${{ steps.check.outputs.inputs_sha }}
     steps:
       - name: Checkout build repository
@@ -52,8 +53,9 @@ jobs:
           OPENCLASH_SHA="$(git ls-remote https://github.com/vernesong/OpenClash.git refs/heads/master | awk '{print $1}')"
           TAILSCALE_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/tailscale&per_page=1' --jq '.[0].sha')"
           OPENVPN_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/openvpn&per_page=1' --jq '.[0].sha')"
+          OPENVPN_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=master&path=protocols/luci-proto-openvpn&per_page=1' --jq '.[0].sha')"
           TAILSCALE_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=openwrt-25.12&path=applications/luci-app-tailscale-community&per_page=1' --jq '.[0].sha')"
-          for sha in "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA"; do
+          for sha in "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA"; do
             [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid upstream SHA: $sha"; exit 1; }
           done
           # Require the upstream 25.12 fix for GHSA-xwc5-mx58-rh35.
@@ -64,17 +66,24 @@ jobs:
             ahead|identical) ;;
             *) echo "ERROR: Tailscale LuCI source does not include required security fix"; exit 1 ;;
           esac
+          # Require the upstream generateKey quoting fix.
+          OVPN_FIX=e4ff45ecbc6ad212951815c8c99b2749fbd7de6b
+          case "$(gh api "repos/openwrt/luci/compare/$OVPN_FIX...$OPENVPN_LUCI_SHA" --jq .status)" in
+            ahead|identical) ;;
+            *) echo "Missing OpenVPN LuCI security fix"; exit 1 ;;
+          esac
+          OVPN_TREE="$(git rev-parse HEAD:openvpn)"
           WORKFLOW_SHA="$(sha256sum .github/workflows/build-ap8220-release-slim-no-wifi.yml | awk '{print $1}')"
           NSS_SHA="$(git rev-parse HEAD:nss)"
           CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
-          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$NSS_SHA" "$CACHE_SHA" | sha256sum | awk '{print $1}')"
+          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$OVPN_TREE" "$NSS_SHA" "$CACHE_SHA" | sha256sum | awk '{print $1}')"
           LAST_BUILT="$(cat .github/last-lede-inputs-nowifi 2>/dev/null || true)"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$INPUTS_SHA" != "$LAST_BUILT" ]; then
             SHOULD_BUILD=true
           else
             SHOULD_BUILD=false
           fi
-          echo "Lean=$LATEST_SHA OpenClash=$OPENCLASH_SHA Tailscale=$TAILSCALE_SHA OpenVPN=$OPENVPN_SHA TailscaleLuCI=$TAILSCALE_LUCI_SHA"
+          echo "Lean=$LATEST_SHA OpenClash=$OPENCLASH_SHA Tailscale=$TAILSCALE_SHA OpenVPN=$OPENVPN_SHA OpenVPNLuCI=$OPENVPN_LUCI_SHA TailscaleLuCI=$TAILSCALE_LUCI_SHA"
           echo "should_build=$SHOULD_BUILD" >> "$GITHUB_OUTPUT"
           echo "source_sha=$LATEST_SHA" >> "$GITHUB_OUTPUT"
           echo "source_short=${LATEST_SHA:0:12}" >> "$GITHUB_OUTPUT"
@@ -82,6 +91,7 @@ jobs:
           echo "tailscale_sha=$TAILSCALE_SHA" >> "$GITHUB_OUTPUT"
           echo "tailscale_luci_sha=$TAILSCALE_LUCI_SHA" >> "$GITHUB_OUTPUT"
           echo "openvpn_sha=$OPENVPN_SHA" >> "$GITHUB_OUTPUT"
+          echo "openvpn_luci_sha=$OPENVPN_LUCI_SHA" >> "$GITHUB_OUTPUT"
           echo "inputs_sha=$INPUTS_SHA" >> "$GITHUB_OUTPUT"
 
   build:
@@ -97,6 +107,7 @@ jobs:
       TAILSCALE_SHA: ${{ needs.check.outputs.tailscale_sha }}
       TAILSCALE_LUCI_SHA: ${{ needs.check.outputs.tailscale_luci_sha }}
       OPENVPN_SHA: ${{ needs.check.outputs.openvpn_sha }}
+      OPENVPN_LUCI_SHA: ${{ needs.check.outputs.openvpn_luci_sha }}
       INPUTS_SHA: ${{ needs.check.outputs.inputs_sha }}
 
     steps:
@@ -250,6 +261,9 @@ jobs:
           rm -rf "feeds/luci/$TS_LUCI_PATH"
           git -C /tmp/openwrt-tailscale-luci archive "$TAILSCALE_LUCI_SHA" "$TS_LUCI_PATH" | tar -xf - -C feeds/luci
           test -f "feeds/luci/$TS_LUCI_PATH/Makefile"
+          git -C /tmp/openwrt-tailscale-luci fetch --depth=1 https://github.com/openwrt/luci.git "$OPENVPN_LUCI_SHA"
+          test "$(git -C /tmp/openwrt-tailscale-luci rev-parse FETCH_HEAD)" = "$OPENVPN_LUCI_SHA"
+          bash ../openvpn/prepare.sh /tmp/openwrt-tailscale-luci "$OPENVPN_LUCI_SHA"
           # Rebuild the feed indexes after replacing recipes; do not update feeds again.
           ./scripts/feeds update -i packages luci
           ./scripts/feeds install -a
@@ -270,7 +284,9 @@ jobs:
           test "$(readlink -f package/feeds/packages/tailscale/Makefile)" = "$(realpath feeds/packages/net/tailscale/Makefile)"
           test "$(readlink -f package/feeds/packages/openvpn/Makefile)" = "$(realpath feeds/packages/net/openvpn/Makefile)"
           test "$(readlink -f package/feeds/luci/luci-app-tailscale-community/Makefile)" = "$(realpath feeds/luci/$TS_LUCI_PATH/Makefile)"
+          test "$(readlink -f package/feeds/luci/luci-proto-openvpn/Makefile)" = "$(realpath feeds/luci/protocols/luci-proto-openvpn/Makefile)"
           {
+            echo "openvpn-luci=$OPENVPN_LUCI_SHA repo=openwrt/luci branch=master package=luci-proto-openvpn"
             echo "lede=$SOURCE_SHA"
             echo "openclash=$OPENCLASH_SHA version=$OC_VERSION"
             echo "tailscale=$TAILSCALE_SHA version=$TS_VERSION"
@@ -317,7 +333,8 @@ jobs:
           CONFIG_PACKAGE_luci-app-tailscale-community=y
           CONFIG_PACKAGE_rpcd-mod-ucode=y
           CONFIG_PACKAGE_openvpn-openssl=y
-          CONFIG_PACKAGE_luci-app-openvpn=y
+          # CONFIG_PACKAGE_luci-app-openvpn is not set
+          CONFIG_PACKAGE_luci-proto-openvpn=y
           # V1 rescue tunnel uses userspace TUN; avoid DCO/backport and NSS VPN coupling.
           # CONFIG_OPENVPN_openssl_ENABLE_DCO is not set
           # CONFIG_PACKAGE_openvpn-mbedtls is not set
@@ -513,10 +530,10 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-app-upnp=y' .config
           grep -q '^CONFIG_PACKAGE_luci-app-cpufreq=y' .config
           grep -q '^CONFIG_PACKAGE_tailscale=y' .config
-          for pkg in luci-app-tailscale-community rpcd-mod-ucode openvpn-openssl luci-app-openvpn firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat; do
+          for pkg in luci-app-tailscale-community rpcd-mod-ucode openvpn-openssl luci-proto-openvpn firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat; do
             grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || { echo "Missing required config: $pkg"; exit 1; }
           done
-          if grep -Eq '^CONFIG_OPENVPN_openssl_ENABLE_DCO=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
+          if grep -Eq '^CONFIG_PACKAGE_luci-app-openvpn=y|^CONFIG_OPENVPN_openssl_ENABLE_DCO=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
             echo "Unexpected OpenVPN variant or DCO enabled"; exit 1
           fi
           grep -q '^CONFIG_PACKAGE_kmod-tun=y' .config
@@ -601,13 +618,13 @@ jobs:
                       'tailscale': os.environ['TS_VERSION'],
                       'luci-app-tailscale-community': None, 'rpcd-mod-ucode': None,
                       'openvpn-openssl': os.environ['OVPN_VERSION'],
-                      'luci-app-openvpn': None, 'kmod-tun': None,
+                      'luci-proto-openvpn': None, 'kmod-tun': None,
                       'firewall4': None, 'dnsmasq-full': None, 'kmod-nft-tproxy': None}
           required.update(dict.fromkeys((
               'luci-app-firewall', 'luci-base', 'kmod-qca-nss-ecm', 'kmod-qca-nss-drv',
               'kmod-qca-nss-dp', 'kmod-qca-ssdk', 'nss-firmware-ipq8074',
               'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr', 'kmod-qca-nss-drv-pppoe')))
-          excluded = {'luci-app-ddns', 'ddns-scripts', 'luci-app-nlbwmon', 'nlbwmon',
+          excluded = {'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts', 'luci-app-nlbwmon', 'nlbwmon',
                       'luci-app-wol', 'etherwake', 'wol', 'openvpn-mbedtls', 'openvpn-wolfssl'}
           excluded.update({'ipq-wifi-aliyun_ap8220', 'wireless-regdb', 'iw', 'iw-full', 'iwinfo',
                            'hostapd-common', 'kmod-cfg80211', 'kmod-mac80211', 'kmod-ath'})
@@ -628,7 +645,7 @@ jobs:
                   raise SystemExit(f'{manifest}: unexpected packages: {bad}')
           PY
 
-      - name: Verify NSS management in sysupgrade image
+      - name: Verify NSS and OpenVPN management in sysupgrade image
         shell: bash
         run: bash nss/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
 
@@ -672,6 +689,7 @@ jobs:
           OpenClash: $OC_VERSION ($OPENCLASH_SHA)
           Tailscale: $TS_VERSION ($TAILSCALE_SHA)
           Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
+          OpenVPN LuCI: luci-proto-openvpn ($OPENVPN_LUCI_SHA; openwrt/luci master), Network > Interfaces
           OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, DCO disabled at build time
           AP8220 QCA8081: 10 ms reset deassertion delay on both PHYs (runtime validation required)
           NSS ECM Auto is the default. Older Auto configurations migrate with fw4 flow offloading off.
