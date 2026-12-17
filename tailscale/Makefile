@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 # tailscale and falls back to signed Linux tarballs when that package is absent.
 PKG_NAME:=tailscale-official
 PKG_VERSION:=@VERSION@
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=BSD-3-Clause
 PKG_SOURCE:=tailscale_$(PKG_VERSION)_arm64.tgz
 PKG_SOURCE_URL:=https://pkgs.tailscale.com/stable/
@@ -12,7 +12,7 @@ PKG_HASH:=@HASH@
 
 include $(INCLUDE_DIR)/package.mk
 
-# Preserve upstream bytes, including Go build metadata.
+# Strip once with the same ARM64 tool used by the independent image check.
 RSTRIP:=:
 
 define Package/tailscale-official
@@ -35,6 +35,7 @@ define Build/Configure
 endef
 
 define Build/Compile
+	aarch64-linux-gnu-strip --strip-all $(PKG_BUILD_DIR)/tailscale $(PKG_BUILD_DIR)/tailscaled
 endef
 
 define Package/tailscale-official/conffiles

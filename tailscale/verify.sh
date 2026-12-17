@@ -17,7 +17,11 @@ unsquashfs -no-progress -d "$tmp/root" "$tmp/root.squashfs" \
 cd "$tmp/root"
 for bin in tailscale tailscaled; do
   test -x "usr/bin/$bin" && test ! -L "usr/bin/$bin" || exit 1
-  cmp "$tmp/$base/$bin" "usr/bin/$bin"
+  # Derive the expected bytes from the verified archive, independently of staging.
+  aarch64-linux-gnu-strip --strip-all -o "$tmp/$bin.stripped" "$tmp/$base/$bin"
+  cmp "$tmp/$bin.stripped" "usr/bin/$bin"
+  printf '%s bytes before and after stripping: ' "$bin"
+  stat -c %s "$tmp/$base/$bin" "usr/bin/$bin" | paste -sd ' '
   test "$(readlink "usr/sbin/$bin")" = "../bin/$bin"
 done
 test -x etc/rc.d/S80tailscale

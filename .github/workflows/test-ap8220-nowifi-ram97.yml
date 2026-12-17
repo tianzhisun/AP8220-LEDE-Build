@@ -73,6 +73,7 @@ jobs:
           esac
           OVPN_TREE="$(git rev-parse HEAD:openvpn)"
           WORKFLOW_SHA="$(sha256sum .github/workflows/test-ap8220-nowifi-ram97.yml ram97/* | sha256sum | awk '{print $1}')"
+          python3 ram97/sync.py --check
           NSS_SHA="$(git rev-parse HEAD:nss)"
           CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
           bash tailscale/stable.sh > "$RUNNER_TEMP/ts-stable"
@@ -133,7 +134,7 @@ jobs:
             fastjar flex g++ g++-multilib gawk gcc gcc-multilib gettext git gperf \
             haveged help2man intltool libelf-dev libglib2.0-dev libncurses5-dev \
             libssl-dev libtool libyaml-dev mkisofs msmtp ninja-build p7zip-full \
-            patch pkgconf python3 python3-pip python3-ply python3-docutils qemu-utils qemu-user \
+            patch pkgconf python3 python3-pip python3-ply python3-docutils qemu-utils qemu-user binutils-aarch64-linux-gnu \
             re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
             upx-ucl unzip vim wget xmlto xxd zlib1g-dev
 
@@ -655,7 +656,7 @@ jobs:
         shell: bash
         run: bash nss/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
 
-      - name: Verify official ARM64 Tailscale, LuCI and remote updater
+      - name: Verify stripped ARM64 Tailscale, LuCI and remote updater
         shell: bash
         run: bash tailscale/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
 
