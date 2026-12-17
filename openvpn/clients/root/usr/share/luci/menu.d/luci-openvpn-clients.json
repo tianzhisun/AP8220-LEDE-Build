@@ -1,8 +1,13 @@
 {
-  "admin/network/openvpn-clients": {
-    "title": "OpenVPN 已连接客户端",
-    "order": 12,
-    "action": { "type": "view", "path": "network/openvpn-clients" },
-    "depends": { "acl": [ "luci-openvpn-clients" ] }
+  "admin/vpn": {
+    "title": "VPN",
+    "order": 55,
+    "action": { "type": "firstchild", "recurse": true }
+  },
+  "admin/vpn/openvpn": {
+    "title": "OpenVPN",
+    "order": 10,
+    "action": { "type": "view", "path": "vpn/openvpn" },
+    "depends": { "acl": [ "luci-mod-network-config", "luci-proto-openvpn", "luci-openvpn-clients" ] }
   }
 }
