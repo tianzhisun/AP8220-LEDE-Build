@@ -10,6 +10,9 @@ unsquashfs -no-progress -d "$tmp/root" "$tmp/root.squashfs" \
   etc/rc.d/S19qca-nss-ecm etc/rc.d/S80ucitrack \
   etc/uci-defaults/zzzz-ap8220-nss usr/share/ucitrack/qca-nss-ecm.json \
   usr/libexec/luci-firewall-status usr/share/rpcd/acl.d/luci-app-firewall.json \
+  www/luci-static/resources/openvpnclients.js www/luci-static/resources/view/network/openvpn-clients.js \
+  usr/share/rpcd/ucode/luci.openvpn.clients.uc usr/share/rpcd/acl.d/luci-openvpn-clients.json \
+  usr/share/luci/menu.d/luci-openvpn-clients.json \
   www/luci-static/resources/protocol/openvpn.js usr/share/rpcd/ucode/luci.openvpn.uc \
   usr/share/rpcd/acl.d/luci-proto-openvpn.json lib/netifd/proto/openvpn.sh \
   www/luci-static/resources/view/firewall/zones.js
@@ -51,3 +54,17 @@ for access in ('read', 'write'):
         raise SystemExit('OpenVPN network or RPC permission missing')
 PY
 echo 'Verified netifd OpenVPN protocol and LuCI files'
+grep -q openvpnclients www/luci-static/resources/protocol/openvpn.js
+grep -q openvpnclients www/luci-static/resources/view/network/openvpn-clients.js
+grep -q luci.openvpn.clients www/luci-static/resources/openvpnclients.js
+grep -q CLIENT_LIST usr/share/rpcd/ucode/luci.openvpn.clients.uc
+python3 - <<'PY'
+import json
+from pathlib import Path
+key = 'luci-openvpn-clients'
+acl = json.loads(Path('usr/share/rpcd/acl.d/luci-openvpn-clients.json').read_text())[key]
+assert acl['read'] == {'ubus': {'luci.openvpn.clients': ['list']}} and 'write' not in acl
+menu = json.loads(Path('usr/share/luci/menu.d/luci-openvpn-clients.json').read_text())
+assert menu['admin/network/openvpn-clients']['depends']['acl'] == [key]
+PY
+echo 'Verified OpenVPN client panel, status page and read-only ACL'

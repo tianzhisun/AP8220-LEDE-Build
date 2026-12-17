@@ -18,6 +18,8 @@ grep -Fq "registerProtocol('openvpn'" "$js"
 grep -Fq 'ovpnproto' "$js"
 grep -Fq 'client_config_dir' "$js"
 test -s feeds/luci/$path/root/usr/share/rpcd/ucode/luci.openvpn.uc
+cp -R "$here/clients/." "feeds/luci/$path/"
+python3 "$here/integrate.py" "$js"
 
 # The upstream shell handler treats CCD as a file, silently dropping directories.
 # Only patch the tested version. If upstream moves CCD to string options, leave it alone.

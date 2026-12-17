@@ -1,0 +1,8 @@
+{
+  "admin/network/openvpn-clients": {
+    "title": "OpenVPN 已连接客户端",
+    "order": 12,
+    "action": { "type": "view", "path": "network/openvpn-clients" },
+    "depends": { "acl": [ "luci-openvpn-clients" ] }
+  }
+}

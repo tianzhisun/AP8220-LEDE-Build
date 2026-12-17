@@ -1,0 +1,6 @@
+{
+  "luci-openvpn-clients": {
+    "description": "View connected OpenVPN clients",
+    "read": { "ubus": { "luci.openvpn.clients": [ "list" ] } }
+  }
+}
