@@ -33,7 +33,7 @@
   * echo ath0 > /proc/sys/nss/ppe_vp/create => Here 6 can be ignored.
   */
 -static nss_if_num_t nss_ppe_vp_parse_vp_cmd(compat_const struct ctl_table *ctl, int write, void __user *buffer, size_t *lenp, loff_t *ppos)
-+static int nss_ppe_vp_parse_vp_cmd(const void *buffer, size_t count)
++static int nss_ppe_vp_parse_vp_cmd(struct nss_ctx_instance *nss_ctx, const void *buffer, size_t count)
  {
  	int32_t if_num;
  	struct net_device *dev;
@@ -115,7 +115,7 @@
 -		nss_warning("%px: Invalid interface number: %d", nss_ctx, if_num);
 -		return -EFAULT;
 -	}
-+	if_num = nss_ppe_vp_parse_vp_cmd(buffer, *lenp);
++	if_num = nss_ppe_vp_parse_vp_cmd(nss_ctx, buffer, *lenp);
 +	if (if_num < 0)
 +		return if_num;
  
@@ -151,7 +151,7 @@
 -		nss_warning("%px: Invalid interface number: %d", nss_ctx, if_num);
 -		return -EFAULT;
 -	}
-+	if_num = nss_ppe_vp_parse_vp_cmd(buffer, *lenp);
++	if_num = nss_ppe_vp_parse_vp_cmd(nss_ctx, buffer, *lenp);
 +	if (if_num < 0)
 +		return if_num;
  
