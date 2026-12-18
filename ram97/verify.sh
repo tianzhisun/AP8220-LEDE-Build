@@ -29,3 +29,18 @@ REGIONS
 test "$(fdtget -t x "$dtb" /soc@0/nss-common memory-region)" = "$(fdtget -t x "$dtb" /reserved-memory/nss@40000000 phandle)"
 cat "$tmp/actual"
 echo "FIT $config/$node: WCSS disabled, 97 MiB removed from DT reservations. Hardware validation pending."
+
+# Verify both MAC consumers in the built FIT, including their increment.
+partition=/soc@0/spi@78b5000/flash@0/partitions/partition@3c0000
+layout=$partition/nvmem-layout
+test "$(fdtget "$dtb" "$partition" label)" = product_info
+fdtget -p "$dtb" "$partition" | grep -Fxq read-only
+test "$(fdtget "$dtb" "$layout" compatible)" = aliyun,ap8220-product-info
+test "$(fdtget "$dtb" "$layout/product.mac" compatible)" = mac-base
+mac=$(fdtget -t u "$dtb" "$layout/product.mac" phandle)
+for port in 5 6; do
+    dp=/soc@0/dp$port
+    test "$(fdtget "$dtb" "$dp" nvmem-cell-names)" = mac-address
+    test "$(fdtget -t u "$dtb" "$dp" nvmem-cells)" = "$mac $((port - 5))"
+done
+echo 'Verified read-only product_info and WAN/LAN factory MAC references'
