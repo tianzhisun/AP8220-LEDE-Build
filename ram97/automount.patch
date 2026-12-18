@@ -1,0 +1,44 @@
+--- a/package/lean/automount/files/15-automount
++++ b/package/lean/automount/files/15-automount
+@@ -2,17 +2,19 @@
+ 
+ # Copyright (C) 2015 OpenWrt.org
+ 
+-# 0 yes blockdevice handles this - 1 no it is not there
+-blkdev=`dirname $DEVPATH`
+-basename=`basename $blkdev`
+-device=`basename $DEVPATH`
+-
+-grep -qs "^/dev/$device " /proc/mounts && exit 0
++# hotplug-call sources this script. Skip unrelated events before block info.
++case "$ACTION:${DEVPATH##*/}" in
++	add:sd*|remove:sd*) ;;
++	*) return 0 ;;
++esac
++blkdev=${DEVPATH%/*}
++[ "${blkdev##*/}" != block ] || return 0
++device=${DEVPATH##*/}
++grep -qs "^/dev/$device " /proc/mounts && return 0
+ 
+ skip=`block info | grep -vE '(f2fs|kernel|squashfs)' | sed 's/\(.*\): .*/\1/' | grep -q $device ; echo $?`
+-path=$DEVPATH
+ 
+-if [ $basename != "block" ] && [ -z "${device##sd*}" ] && [ $skip -eq 1 ]; then
++if [ "$skip" -eq 1 ]; then
+ 	mntpnt=$device
+ 	case "$ACTION" in
+ 		add)
+--- a/package/lean/automount/Makefile
++++ b/package/lean/automount/Makefile
+@@ -29,9 +29,8 @@
+ endef
+ 
+ define Package/automount/install
+-	$(INSTALL_DIR) $(1)/etc/uci-defaults
+-	$(INSTALL_BIN) ./files/15-automount $(1)/etc/15-automount
+-	$(INSTALL_BIN) ./files/zzz-move-automount $(1)/etc/uci-defaults/zzz-move-automount
++	$(INSTALL_DIR) $(1)/etc/hotplug.d/block
++	$(INSTALL_BIN) ./files/15-automount $(1)/etc/hotplug.d/block/15-automount
+ endef
+ 
+ $(eval $(call BuildPackage,automount))
