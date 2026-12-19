@@ -51,6 +51,7 @@ required.update(dict.fromkeys((
 )))
 
 excluded = {
+    'coremark',
     'tailscale', 'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts',
     'luci-app-nlbwmon', 'nlbwmon', 'luci-app-wol', 'etherwake', 'wol',
     'openvpn-mbedtls', 'openvpn-wolfssl',
@@ -94,6 +95,7 @@ PY
 cd "$REPO_ROOT"
 bash nss/verify.sh "$SYSUPGRADE"
 bash tailscale/verify.sh "$SYSUPGRADE"
+bash policy/verify.sh "$SYSUPGRADE"
 if [[ "$VARIANT" == "nowifi" ]]; then
   bash ram97/verify.sh "$SYSUPGRADE" "$DTB_OUT"
 fi

@@ -141,7 +141,12 @@ $EXTRA_NOTES
 Included diagnostic & benchmark tools:
 - mtr-json, bind-dig, tcpdump-mini, iperf3, fping
 
+Default APK repository policy:
+- Default mismatched public feeds disabled (/etc/apk/repositories.d/distfeeds.list is comment-only)
+- APK signature verification, /etc/apk/keys/, local queries, and /etc/apk/repositories.d/customfeeds.list preserved
+
 Explicitly excluded apps & stacks:
+- CoreMark auto-benchmark / coremark / /etc/coremark.sh / xxx-coremark
 - Dynamic DNS / luci-app-ddns
 - Bandwidth monitor / luci-app-nlbwmon
 - Wake on LAN / luci-app-wol

@@ -68,6 +68,7 @@ fi
 OVPN_TREE="$(git rev-parse HEAD:openvpn)"
 NSS_SHA="$(git rev-parse HEAD:nss)"
 TS_TREE="$(git rev-parse HEAD:tailscale)"
+POLICY_SHA="$(git rev-parse HEAD:policy)"
 SCRIPTS_SHA="$(git rev-parse HEAD:scripts)"
 CONFIGS_SHA="$(git rev-parse HEAD:configs)"
 CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
@@ -85,7 +86,7 @@ INPUTS_SHA="$(printf '%s\n' \
   "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" \
   "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA" \
   "$WORKFLOW_SHA" "$SCRIPTS_SHA" "$CONFIGS_SHA" \
-  "$OVPN_TREE" "$NSS_SHA" "$RAM97_SHA" "$CACHE_SHA" "$TS_INPUTS" \
+  "$OVPN_TREE" "$NSS_SHA" "$POLICY_SHA" "$RAM97_SHA" "$CACHE_SHA" "$TS_INPUTS" \
   | sha256sum | awk '{print $1}')"
 
 SHOULD_BUILD=true
@@ -113,6 +114,7 @@ emit_outputs() {
   echo "openvpn_luci_sha=$OPENVPN_LUCI_SHA"
   echo "inputs_sha=$INPUTS_SHA"
   echo "nss_sha=$NSS_SHA"
+  echo "policy_sha=$POLICY_SHA"
   echo "ovpn_local_sha=$OVPN_TREE"
   echo "ts_local_sha=$TS_TREE"
   echo "ram97_sha=$RAM97_SHA"

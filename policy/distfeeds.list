@@ -1,0 +1,7 @@
+# Default public APK repositories are disabled in this custom AP8220 LEDE build.
+# Upstream generic feeds (such as ImmortalWrt 25.12.2) do not match this self-built
+# kernel, ABI, and package set, and are intentionally not enabled by default.
+#
+# APK signature verification, /etc/apk/keys/, and local package queries remain enabled.
+# To use a verified repository built for this exact firmware, add its HTTPS
+# packages.adb URLs to /etc/apk/repositories.d/customfeeds.list (preserved on sysupgrade).

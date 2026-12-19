@@ -1,0 +1,45 @@
+#!/bin/sh
+# On keep-config upgrade after removing CoreMark, drop ONLY the exact legacy
+# default crontab entry injected by xxx-coremark, preserving all other lines,
+# comments, file permissions, and any existing /etc/bench.log.
+set -eu
+
+ROOT="${AP8220_ROOT:-}"
+CRONTAB="${ROOT}/etc/crontabs/root"
+COREMARK_SH="${ROOT}/etc/coremark.sh"
+TARGET_LINE='0 4 * * * /etc/coremark.sh'
+
+log_msg() {
+	level="$1"
+	msg="$2"
+	if [ -n "${AP8220_LOG_FILE:-}" ]; then
+		printf '%s %s\n' "$level" "$msg" >> "$AP8220_LOG_FILE"
+	elif command -v logger >/dev/null 2>&1; then
+		logger -t ap8220-coremark-cleanup -p "daemon.${level}" -- "$msg"
+	fi
+}
+
+# Safety guard: do nothing if coremark.sh still exists or root crontab is absent/symlink.
+if [ -e "$COREMARK_SH" ]; then
+	log_msg notice "crontabs/root: skipped-coremark-present"
+	exit 0
+fi
+
+if [ ! -f "$CRONTAB" ] || [ -L "$CRONTAB" ]; then
+	log_msg notice "crontabs/root: absent"
+	exit 0
+fi
+
+if ! grep -Fxq -- "$TARGET_LINE" "$CRONTAB"; then
+	log_msg notice "crontabs/root: unchanged"
+	exit 0
+fi
+
+TMP_FILE="${CRONTAB}.ap8220.tmp.$$"
+# Preserve original permissions and ownership via cp -p before replacing content.
+cp -p "$CRONTAB" "$TMP_FILE"
+awk -v target="$TARGET_LINE" '$0 != target { print }' "$CRONTAB" > "$TMP_FILE"
+mv "$TMP_FILE" "$CRONTAB"
+log_msg notice "crontabs/root: removed-exact-legacy-coremark-entry"
+
+exit 0

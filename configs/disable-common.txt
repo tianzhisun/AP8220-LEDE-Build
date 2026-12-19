@@ -1,4 +1,5 @@
 # Unused LuCI apps and backends force-disabled after initial make defconfig.
+PACKAGE_coremark
 PACKAGE_luci-app-ddns
 PACKAGE_ddns-scripts
 PACKAGE_ddns-scripts-services

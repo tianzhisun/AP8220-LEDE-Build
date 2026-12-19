@@ -70,6 +70,8 @@ fi
 grep -q '^CONFIG_TARGET_qualcommax_ipq807x_DEVICE_aliyun_ap8220=y$' .config
 grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
 grep -q '^CONFIG_CCACHE=y$' .config
+grep -q '^CONFIG_IMAGEOPT=y$' .config
+grep -q '^CONFIG_VERSION_REPO=""$' .config
 
 for pkg in \
   luci-app-openclash luci-app-vlmcsd luci-app-upnp luci-app-cpufreq \

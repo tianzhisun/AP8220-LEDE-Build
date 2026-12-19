@@ -56,6 +56,7 @@ jobs:
       openvpn_luci_sha: ${{ steps.check.outputs.openvpn_luci_sha }}
       inputs_sha: ${{ steps.check.outputs.inputs_sha }}
       nss_sha: ${{ steps.check.outputs.nss_sha }}
+      policy_sha: ${{ steps.check.outputs.policy_sha }}
       ovpn_local_sha: ${{ steps.check.outputs.ovpn_local_sha }}
       ts_local_sha: ${{ steps.check.outputs.ts_local_sha }}
       ram97_sha: ${{ steps.check.outputs.ram97_sha }}
@@ -149,6 +150,7 @@ jobs:
       OPENVPN_LUCI_SHA: ${{ needs.check.outputs.openvpn_luci_sha }}
       INPUTS_SHA: ${{ needs.check.outputs.inputs_sha }}
       NSS_SHA: ${{ needs.check.outputs.nss_sha }}
+      POLICY_SHA: ${{ needs.check.outputs.policy_sha }}
       OVPN_LOCAL_SHA: ${{ needs.check.outputs.ovpn_local_sha }}
       TS_LOCAL_SHA: ${{ needs.check.outputs.ts_local_sha }}
       RAM97_SHA: ${{ needs.check.outputs.ram97_sha }}
@@ -251,6 +253,7 @@ jobs:
           PREV_HAS_RAM97=""
           PREV_RAM97_SHA=""
           PREV_NSS_SHA=""
+          PREV_POLICY_SHA=""
           PREV_OPENVPN_SHA=""
           PREV_OVPN_LOCAL_SHA=""
           PREV_TS_HASH=""
@@ -267,6 +270,7 @@ jobs:
           NEED_ROOTFS_CLEAN=false
           NEED_KERNEL_CLEAN=false
           NEED_NSS_CLEAN=false
+          NEED_BASE_FILES_CLEAN=false
           NEED_OVPN_CLEAN=false
           NEED_TS_CLEAN=false
 
@@ -293,7 +297,11 @@ jobs:
             if [[ "$PREV_TS_HASH" != "$TS_HASH" || "$PREV_TS_LOCAL_SHA" != "$TS_LOCAL_SHA" ]]; then
               NEED_TS_CLEAN=true
             fi
-            if [[ "$PREV_CONFIGS_SHA" != "$CONFIGS_SHA" || "$PREV_SCRIPTS_SHA" != "$SCRIPTS_SHA" ]]; then
+            if [[ "$PREV_POLICY_SHA" != "$POLICY_SHA" || "$PREV_CONFIGS_SHA" != "$CONFIGS_SHA" ]]; then
+              NEED_BASE_FILES_CLEAN=true
+              NEED_ROOTFS_CLEAN=true
+            fi
+            if [[ "$PREV_SCRIPTS_SHA" != "$SCRIPTS_SHA" ]]; then
               NEED_ROOTFS_CLEAN=true
             fi
           fi
@@ -314,6 +322,7 @@ jobs:
           {
             echo "need_kernel_clean=$NEED_KERNEL_CLEAN"
             echo "need_nss_clean=$NEED_NSS_CLEAN"
+            echo "need_base_files_clean=$NEED_BASE_FILES_CLEAN"
             echo "need_ovpn_clean=$NEED_OVPN_CLEAN"
             echo "need_ts_clean=$NEED_TS_CLEAN"
           } >> "$GITHUB_OUTPUT"
@@ -345,6 +354,10 @@ jobs:
           if [[ "${{ steps.tree.outputs.need_nss_clean }}" == "true" ]]; then
             echo "NSS/RAM97 changed -> cleaning NSS build objects..."
             rm -rf build_dir/target-*/linux-qualcommax_ipq807x/qca-nss-* build_dir/target-*/linux-qualcommax_ipq807x/qca-ssdk-*
+          fi
+          if [[ "${{ steps.tree.outputs.need_base_files_clean }}" == "true" ]]; then
+            echo "Policy changed -> cleaning base-files package..."
+            make package/base-files/clean || true
           fi
           if [[ "${{ steps.tree.outputs.need_ovpn_clean }}" == "true" ]]; then
             echo "OpenVPN changed -> cleaning openvpn packages..."
@@ -446,6 +459,7 @@ jobs:
           PREV_HAS_RAM97="$HAS_RAM97"
           PREV_RAM97_SHA="$RAM97_SHA"
           PREV_NSS_SHA="$NSS_SHA"
+          PREV_POLICY_SHA="$POLICY_SHA"
           PREV_OPENVPN_SHA="$OPENVPN_SHA"
           PREV_OVPN_LOCAL_SHA="$OVPN_LOCAL_SHA"
           PREV_TS_HASH="$TS_HASH"

@@ -181,3 +181,7 @@ node --version
 bash "$REPO_ROOT/nss/prepare.sh"
 bash "$REPO_ROOT/nss/test.sh"
 node "$REPO_ROOT/nss/test-selector.js"
+
+# 8. Apply AP8220 default APK repository policy and CoreMark cleanup scripts.
+bash "$REPO_ROOT/policy/prepare.sh" "$PWD"
+bash "$REPO_ROOT/policy/test.sh"

@@ -1,0 +1,114 @@
+#!/bin/sh
+# Manage default APK repository migration on first boot / keep-config sysupgrade.
+# Never modifies customfeeds.list, /etc/apk/repositories, or /etc/apk/keys/*.
+# Never logs repository URLs or credentials; logs filenames and decisions only.
+set -eu
+
+ROOT="${AP8220_ROOT:-}"
+APK_DIR="${ROOT}/etc/apk"
+REPO_DIR="${APK_DIR}/repositories.d"
+DISTFEEDS="${REPO_DIR}/distfeeds.list"
+ROM_DISTFEEDS="${ROOT}/rom/etc/apk/repositories.d/distfeeds.list"
+KNOWN_LEGACY_SHA256="d97e50283811542f53adb5bd007ef2bfe0b1647a57f8d5048e1f98be61c555e5"
+
+log_msg() {
+	level="$1"
+	msg="$2"
+	if [ -n "${AP8220_LOG_FILE:-}" ]; then
+		printf '%s %s\n' "$level" "$msg" >> "$AP8220_LOG_FILE"
+	elif command -v logger >/dev/null 2>&1; then
+		logger -t ap8220-apk-feeds -p "daemon.${level}" -- "$msg"
+	fi
+}
+
+# Classify active lines of an APK repository list without printing any URL.
+# Outputs: "inactive", "legacy", "mixed", or "custom".
+classify_repo_file() {
+	awk '
+	BEGIN {
+		known["http://mirrors.pku.edu.cn/immortalwrt/releases/25.12.2/packages/aarch64_cortex-a53/base/packages.adb"] = 1
+		known["http://mirrors.pku.edu.cn/immortalwrt/releases/25.12.2/packages/aarch64_cortex-a53/luci/packages.adb"] = 1
+		known["http://mirrors.pku.edu.cn/immortalwrt/releases/25.12.2/packages/aarch64_cortex-a53/packages/packages.adb"] = 1
+		known["http://mirrors.pku.edu.cn/immortalwrt/releases/25.12.2/packages/aarch64_cortex-a53/routing/packages.adb"] = 1
+		known["http://mirrors.pku.edu.cn/immortalwrt/releases/25.12.2/packages/aarch64_cortex-a53/telephony/packages.adb"] = 1
+		legacy = 0
+		other = 0
+	}
+	{
+		line = $0
+		sub(/\r$/, "", line)
+		sub(/^[[:space:]]+/, "", line)
+		sub(/[[:space:]]+$/, "", line)
+		if (line == "" || substr(line, 1, 1) == "#") next
+		if (line in known) legacy++
+		else other++
+	}
+	END {
+		if (legacy == 0 && other == 0) print "inactive"
+		else if (legacy > 0 && other == 0) print "legacy"
+		else if (legacy > 0 && other > 0) print "mixed"
+		else print "custom"
+	}
+	' "$1"
+}
+
+write_managed_distfeeds() {
+	dst="$1"
+	tmp="${dst}.ap8220.tmp.$$"
+	if [ -f "$ROM_DISTFEEDS" ] && [ "$(classify_repo_file "$ROM_DISTFEEDS")" = "inactive" ]; then
+		cat "$ROM_DISTFEEDS" > "$tmp"
+	else
+		cat > "$tmp" <<'EOF'
+# Default public APK repositories are disabled in this custom AP8220 LEDE build.
+# Upstream generic feeds (such as ImmortalWrt 25.12.2) do not match this self-built
+# kernel, ABI, and package set, and are intentionally not enabled by default.
+#
+# APK signature verification, /etc/apk/keys/, and local package queries remain enabled.
+# To use a verified repository built for this exact firmware, add its HTTPS
+# packages.adb URLs to /etc/apk/repositories.d/customfeeds.list (preserved on sysupgrade).
+EOF
+	fi
+	chmod 0644 "$tmp"
+	mv "$tmp" "$dst"
+}
+
+if [ -f "$DISTFEEDS" ] && [ ! -L "$DISTFEEDS" ]; then
+	cls="$(classify_repo_file "$DISTFEEDS")"
+	file_sha="$(sha256sum "$DISTFEEDS" 2>/dev/null | awk '{print $1}')"
+	if [ "$cls" = "inactive" ]; then
+		log_msg notice "distfeeds.list: managed-inactive"
+	elif [ "$file_sha" = "$KNOWN_LEGACY_SHA256" ] || [ "$cls" = "legacy" ]; then
+		write_managed_distfeeds "$DISTFEEDS"
+		log_msg notice "distfeeds.list: migrated-known-legacy-default"
+	elif [ "$cls" = "mixed" ]; then
+		log_msg warn "distfeeds.list: risk-mixed-legacy-and-custom-preserved"
+	else
+		log_msg notice "distfeeds.list: custom-preserved"
+	fi
+fi
+
+# Passively audit /etc/apk/repositories and other *.list files without modifying them.
+if [ -f "${APK_DIR}/repositories" ]; then
+	cls="$(classify_repo_file "${APK_DIR}/repositories")"
+	case "$cls" in
+		legacy|mixed) log_msg warn "repositories: risk-legacy-default-url-present-preserved" ;;
+		custom) log_msg notice "repositories: custom-preserved" ;;
+		inactive) log_msg notice "repositories: inactive" ;;
+	esac
+fi
+
+if [ -d "$REPO_DIR" ]; then
+	for f in "$REPO_DIR"/*.list; do
+		[ -f "$f" ] || continue
+		name="$(basename "$f")"
+		[ "$name" = "distfeeds.list" ] && continue
+		cls="$(classify_repo_file "$f")"
+		case "$cls" in
+			legacy|mixed) log_msg warn "${name}: risk-legacy-default-url-present-preserved" ;;
+			custom) log_msg notice "${name}: custom-preserved" ;;
+			inactive) log_msg notice "${name}: inactive" ;;
+		esac
+	done
+fi
+
+exit 0
