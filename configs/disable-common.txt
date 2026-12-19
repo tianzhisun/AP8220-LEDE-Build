@@ -42,11 +42,6 @@ PACKAGE_luci-i18n-autoreboot-zh-cn
 # Unused SSR-Plus stack (OpenClash/Mihomo is the sole proxy engine).
 PACKAGE_luci-app-ssr-plus
 PACKAGE_luci-i18n-ssr-plus-zh-cn
-PACKAGE_luci-app-ssr-plus_Nftables_Transparent_Proxy
-PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_NONE_Client
-PACKAGE_luci-app-ssr-plus_INCLUDE_Shadowsocks_NONE_Server
-PACKAGE_luci-app-ssr-plus_INCLUDE_Xray
-PACKAGE_luci-app-ssr-plus_INCLUDE_Http_Proxy
 PACKAGE_xray-core
 PACKAGE_nping
 PACKAGE_libstdcpp
