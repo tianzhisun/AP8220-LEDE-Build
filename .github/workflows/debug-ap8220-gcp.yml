@@ -515,6 +515,13 @@ jobs:
         working-directory: openwrt
         run: |
           set -euo pipefail
+          for node_bin in /opt/actions-runner/externals/node24/bin /opt/actions-runner/externals/node20/bin; do
+            if [[ -x "$node_bin/node" ]]; then
+              export PATH="$node_bin:$PATH"
+              break
+            fi
+          done
+          node --version
           bash ../nss/prepare.sh
           bash ../nss/test.sh
           node ../nss/test-selector.js
