@@ -138,10 +138,14 @@ Included metadata & verified checksums:
 Variant notes:
 $EXTRA_NOTES
 
-Explicitly excluded apps:
+Explicitly excluded apps & stacks:
 - Dynamic DNS / luci-app-ddns
 - Bandwidth monitor / luci-app-nlbwmon
 - Wake on LAN / luci-app-wol
+- FTP server / luci-app-vsftpd / vsftpd
+- Scheduled reboot / luci-app-autoreboot
+- SSR-Plus / xray-core / nping / 3proxy / microsocks / dns2tcp / ipt2socks
+- USB storage & external block filesystems (automount / block-mount / e2fsprogs / f2fs / usb-storage)
 EOF
 
 echo "=== Prepared release assets ==="

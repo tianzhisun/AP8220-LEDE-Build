@@ -53,6 +53,13 @@ excluded = {
     'tailscale', 'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts',
     'luci-app-nlbwmon', 'nlbwmon', 'luci-app-wol', 'etherwake', 'wol',
     'openvpn-mbedtls', 'openvpn-wolfssl',
+    'luci-app-vsftpd', 'vsftpd', 'luci-app-autoreboot',
+    'luci-app-ssr-plus', 'xray-core', 'nping', 'libstdcpp6',
+    '3proxy', 'microsocks', 'dns2tcp', 'ipt2socks',
+    'automount', 'block-mount', 'e2fsprogs', 'f2fsck', 'mkf2fs', 'losetup',
+    'kmod-loop', 'kmod-scsi-core',
+    'kmod-usb-storage', 'kmod-usb-storage-extras', 'kmod-usb-storage-uas',
+    'kmod-fs-exfat', 'kmod-fs-ext4', 'kmod-fs-ntfs3', 'kmod-fs-vfat',
 }
 
 if os.environ['VARIANT'] == 'wifi':
