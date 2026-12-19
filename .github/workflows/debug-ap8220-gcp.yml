@@ -11,7 +11,7 @@ on:
           - nowifi
           - wifi
       build_ref:
-        description: Git branch/tag/SHA of AP8220-LEDE-Build to test (empty = current branch; e.g. test/ap8220-nowifi-ram97)
+        description: Git branch/tag/SHA of AP8220-LEDE-Build to test (empty = current branch)
         type: string
         default: ''
       clean_mode:
@@ -59,7 +59,8 @@ jobs:
       ovpn_local_sha: ${{ steps.check.outputs.ovpn_local_sha }}
       ts_local_sha: ${{ steps.check.outputs.ts_local_sha }}
       ram97_sha: ${{ steps.check.outputs.ram97_sha }}
-      patches_sha: ${{ steps.check.outputs.patches_sha }}
+      scripts_sha: ${{ steps.check.outputs.scripts_sha }}
+      configs_sha: ${{ steps.check.outputs.configs_sha }}
     steps:
       - name: Determine checkout ref
         id: ref
@@ -82,74 +83,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euxo pipefail
-
-          SOURCE_REPO="https://github.com/coolsnowwolf/lede.git"
-          SOURCE_BRANCH="master"
-
-          LATEST_SHA="$(git ls-remote "$SOURCE_REPO" "refs/heads/$SOURCE_BRANCH" | awk '{print $1}')"
-          [[ "$LATEST_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: cannot get latest Lean source commit."; exit 1; }
-
-          OPENCLASH_SHA="$(git ls-remote https://github.com/vernesong/OpenClash.git refs/heads/master | awk '{print $1}')"
-          TAILSCALE_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/tailscale&per_page=1' --jq '.[0].sha')"
-          OPENVPN_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/openvpn&per_page=1' --jq '.[0].sha')"
-          OPENVPN_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=master&path=protocols/luci-proto-openvpn&per_page=1' --jq '.[0].sha')"
-          TAILSCALE_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=openwrt-25.12&path=applications/luci-app-tailscale-community&per_page=1' --jq '.[0].sha')"
-          for sha in "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA"; do
-            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid upstream SHA: $sha"; exit 1; }
-          done
-
-          # Security fix guards (matching release workflows)
-          FIX_SHA="$(gh api repos/openwrt/luci/commits/756692b --jq .sha)"
-          [[ "$FIX_SHA" =~ ^[0-9a-f]{40}$ ]]
-          case "$(gh api "repos/openwrt/luci/compare/$FIX_SHA...$TAILSCALE_LUCI_SHA" --jq .status)" in
-            ahead|identical) ;;
-            *) echo "ERROR: Tailscale LuCI source does not include required security fix"; exit 1 ;;
-          esac
-
-          OVPN_FIX=e4ff45ecbc6ad212951815c8c99b2749fbd7de6b
-          case "$(gh api "repos/openwrt/luci/compare/$OVPN_FIX...$OPENVPN_LUCI_SHA" --jq .status)" in
-            ahead|identical) ;;
-            *) echo "Missing OpenVPN LuCI security fix"; exit 1 ;;
-          esac
-
-          HAS_RAM97=false
-          RAM97_SHA=none
-          if [[ "${{ inputs.variant }}" == "nowifi" && -f ram97/nowifi.dtsi && -f ram97/verify.sh ]]; then
-            HAS_RAM97=true
-            RAM97_SHA="$(git rev-parse HEAD:ram97)"
-            if [[ -f ram97/sync.py ]]; then
-              python3 ram97/sync.py --check
-            fi
-          fi
-
-          OVPN_TREE="$(git rev-parse HEAD:openvpn)"
-          NSS_SHA="$(git rev-parse HEAD:nss)"
-          TS_TREE="$(git rev-parse HEAD:tailscale)"
-          PATCHES_SHA="$(git rev-parse HEAD:patches 2>/dev/null || echo none)"
-
-          bash tailscale/stable.sh > "$RUNNER_TEMP/ts-stable"
-          cat "$RUNNER_TEMP/ts-stable" >> "$GITHUB_OUTPUT"
-          TS_INPUTS="${TS_TREE}:$(sha256sum < "$RUNNER_TEMP/ts-stable")"
-
-          INPUTS_SHA="$(printf '%s\n' "${{ inputs.variant }}" "$HAS_RAM97" "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA" "$OVPN_TREE" "$NSS_SHA" "$RAM97_SHA" "$PATCHES_SHA" "$TS_INPUTS" | sha256sum | awk '{print $1}')"
-
-          {
-            echo "has_ram97=$HAS_RAM97"
-            echo "source_sha=$LATEST_SHA"
-            echo "source_short=${LATEST_SHA:0:12}"
-            echo "openclash_sha=$OPENCLASH_SHA"
-            echo "tailscale_sha=$TAILSCALE_SHA"
-            echo "tailscale_luci_sha=$TAILSCALE_LUCI_SHA"
-            echo "openvpn_sha=$OPENVPN_SHA"
-            echo "openvpn_luci_sha=$OPENVPN_LUCI_SHA"
-            echo "inputs_sha=$INPUTS_SHA"
-            echo "nss_sha=$NSS_SHA"
-            echo "ovpn_local_sha=$OVPN_TREE"
-            echo "ts_local_sha=$TS_TREE"
-            echo "ram97_sha=$RAM97_SHA"
-            echo "patches_sha=$PATCHES_SHA"
-          } >> "$GITHUB_OUTPUT"
+          bash scripts/resolve-inputs.sh \
+            --variant "${{ inputs.variant }}" \
+            --workflow .github/workflows/debug-ap8220-gcp.yml \
+            --event-name workflow_dispatch
 
   start-runner:
     name: Start GCP Spot VM
@@ -187,7 +124,7 @@ jobs:
           STATUS="$(gcloud compute instances describe "$INSTANCE" --project="$PROJECT" --zone="$ZONE" --format='value(status)')"
           echo "Final instance status: $STATUS"
           test "$STATUS" = "RUNNING"
-          echo "Spot VM is RUNNING; GitHub Actions will dispatch the build job as soon as gcp-ap8220-builder connects (~20-40s)."
+          echo "Spot VM is RUNNING; waiting for gcp-ap8220-builder runner to connect."
 
   build:
     name: Build AP8220 on GCP (${{ inputs.variant }} / ${{ inputs.clean_mode }})
@@ -215,7 +152,8 @@ jobs:
       OVPN_LOCAL_SHA: ${{ needs.check.outputs.ovpn_local_sha }}
       TS_LOCAL_SHA: ${{ needs.check.outputs.ts_local_sha }}
       RAM97_SHA: ${{ needs.check.outputs.ram97_sha }}
-      PATCHES_SHA: ${{ needs.check.outputs.patches_sha }}
+      SCRIPTS_SHA: ${{ needs.check.outputs.scripts_sha }}
+      CONFIGS_SHA: ${{ needs.check.outputs.configs_sha }}
       PERSIST_ROOT: /srv/lede-work
       CCACHE_DIR: /srv/lede-work/shared/ccache
       CCACHE_MAXSIZE: 4G
@@ -230,8 +168,12 @@ jobs:
           if [[ -d "$GITHUB_WORKSPACE/openwrt" && ! -d "$TREE_BASE/openwrt" ]]; then
             echo "Recovering stranded openwrt tree back to persistent store..."
             mv "$GITHUB_WORKSPACE/openwrt" "$TREE_BASE/openwrt"
+            echo "recovered-from-stranded-workspace run=$GITHUB_RUN_ID" > "$TREE_BASE/.dirty"
           fi
-          rm -rf "$GITHUB_WORKSPACE/openwrt" "$GITHUB_WORKSPACE/release-assets" "$GITHUB_WORKSPACE/build-parallel.log" "$GITHUB_WORKSPACE/build-single.log"
+          rm -rf "$GITHUB_WORKSPACE/openwrt" "$GITHUB_WORKSPACE/release-assets" \
+                 "$GITHUB_WORKSPACE/build-parallel.log" "$GITHUB_WORKSPACE/build-single.log" \
+                 "$GITHUB_WORKSPACE/ram97.dtb" "$GITHUB_WORKSPACE/release-notes.md" \
+                 "$GITHUB_WORKSPACE/package-sources.txt"
 
       - name: Checkout target build repository ref
         uses: actions/checkout@v5
@@ -247,6 +189,7 @@ jobs:
           TREE_BASE="$PERSIST_ROOT/trees/$VARIANT"
           TREE_DIR="$TREE_BASE/openwrt"
           STATE_FILE="$TREE_BASE/state.env"
+          DIRTY_FILE="$TREE_BASE/.dirty"
 
           COLD_TREE=false
           if [[ -d "$TREE_DIR/.git" ]]; then
@@ -258,9 +201,17 @@ jobs:
             git clone --filter=blob:none --no-checkout "$SOURCE_REPO" "$GITHUB_WORKSPACE/openwrt"
           fi
 
+          # Mark tree dirty before mutating or compiling; cleared only after full success.
+          WAS_DIRTY=false
+          if [[ -f "$DIRTY_FILE" ]]; then
+            WAS_DIRTY=true
+            echo "Previous build did not complete cleanly ($(cat "$DIRTY_FILE")); isolating target artifacts."
+          fi
+          echo "in-progress run=$GITHUB_RUN_ID sha=$GITHUB_SHA" > "$DIRTY_FILE"
+
           cd "$GITHUB_WORKSPACE/openwrt"
 
-          # Keep dl/ and .ccache/ shared across variants
+          # Keep dl/ and .ccache/ shared across variants.
           if [[ -d dl && ! -L dl ]]; then
             cp -an dl/. "$PERSIST_ROOT/shared/dl/" 2>/dev/null || true
             rm -rf dl
@@ -270,13 +221,11 @@ jobs:
           rm -rf .ccache
           ln -sfn "$PERSIST_ROOT/shared/ccache" .ccache
 
-          # Save previous .config to preserve mtime when identical
+          # Save previous .config to preserve mtime when identical.
           if [[ -f .config ]]; then
             cp -a .config "$RUNNER_TEMP/prev.config"
           fi
 
-          # Checkout exact Lean LEDE commit and clean tracked/untracked source files
-          # while preserving compiled caches (staging_dir, build_dir, feeds, dl, .ccache, tmp)
           git fetch --depth=1 origin "$SOURCE_SHA"
           git checkout --detach --force "$SOURCE_SHA"
           git clean -fdx \
@@ -296,16 +245,18 @@ jobs:
           TOOLCHAIN_SHA="$(git rev-parse HEAD:toolchain HEAD:tools/ccache | sha256sum | awk '{print $1}')"
           echo "toolchain_sha=$TOOLCHAIN_SHA" >> "$GITHUB_OUTPUT"
           echo "cold_tree=$COLD_TREE" >> "$GITHUB_OUTPUT"
+          echo "was_dirty=$WAS_DIRTY" >> "$GITHUB_OUTPUT"
 
           PREV_TOOLCHAIN_SHA=""
           PREV_HAS_RAM97=""
           PREV_RAM97_SHA=""
-          PREV_PATCHES_SHA=""
           PREV_NSS_SHA=""
           PREV_OPENVPN_SHA=""
           PREV_OVPN_LOCAL_SHA=""
           PREV_TS_HASH=""
           PREV_TS_LOCAL_SHA=""
+          PREV_SCRIPTS_SHA=""
+          PREV_CONFIGS_SHA=""
           if [[ -f "$STATE_FILE" ]]; then
             # shellcheck disable=SC1090
             source "$STATE_FILE" || true
@@ -313,6 +264,7 @@ jobs:
 
           NEED_DIRCLEAN=false
           NEED_TARGET_CLEAN=false
+          NEED_ROOTFS_CLEAN=false
           NEED_KERNEL_CLEAN=false
           NEED_NSS_CLEAN=false
           NEED_OVPN_CLEAN=false
@@ -320,10 +272,16 @@ jobs:
 
           if [[ "$CLEAN_MODE" == "full-clean" ]] || [[ -n "$PREV_TOOLCHAIN_SHA" && "$PREV_TOOLCHAIN_SHA" != "$TOOLCHAIN_SHA" ]]; then
             NEED_DIRCLEAN=true
+          elif [[ "$WAS_DIRTY" == "true" ]]; then
+            if [[ -z "$PREV_TOOLCHAIN_SHA" ]]; then
+              NEED_DIRCLEAN=true
+            else
+              NEED_TARGET_CLEAN=true
+            fi
           elif [[ "$CLEAN_MODE" == "target-clean" ]]; then
             NEED_TARGET_CLEAN=true
           elif [[ "$COLD_TREE" == "false" ]]; then
-            if [[ "$PREV_HAS_RAM97" != "$HAS_RAM97" || "$PREV_RAM97_SHA" != "$RAM97_SHA" || "$PREV_PATCHES_SHA" != "$PATCHES_SHA" ]]; then
+            if [[ "$PREV_HAS_RAM97" != "$HAS_RAM97" || "$PREV_RAM97_SHA" != "$RAM97_SHA" ]]; then
               NEED_KERNEL_CLEAN=true
             fi
             if [[ "$PREV_NSS_SHA" != "$NSS_SHA" || "$PREV_RAM97_SHA" != "$RAM97_SHA" ]]; then
@@ -335,6 +293,9 @@ jobs:
             if [[ "$PREV_TS_HASH" != "$TS_HASH" || "$PREV_TS_LOCAL_SHA" != "$TS_LOCAL_SHA" ]]; then
               NEED_TS_CLEAN=true
             fi
+            if [[ "$PREV_CONFIGS_SHA" != "$CONFIGS_SHA" || "$PREV_SCRIPTS_SHA" != "$SCRIPTS_SHA" ]]; then
+              NEED_ROOTFS_CLEAN=true
+            fi
           fi
 
           if [[ "$NEED_DIRCLEAN" == "true" ]]; then
@@ -345,6 +306,9 @@ jobs:
           elif [[ "$NEED_TARGET_CLEAN" == "true" ]]; then
             echo "Executing target-clean (preserving host tools & toolchain)..."
             rm -rf build_dir/target-* staging_dir/target-* bin/targets
+          elif [[ "$NEED_ROOTFS_CLEAN" == "true" ]]; then
+            echo "Configs/scripts changed -> cleaning staged rootfs and bin/targets..."
+            rm -rf build_dir/target-*/root-* bin/targets
           fi
 
           {
@@ -357,347 +321,15 @@ jobs:
           git log -1 --oneline
           df -h /
 
-      - name: Verify AP8220 support and upstream PHY delays
+      - name: Prepare source tree, feeds, and integrations
         shell: bash
-        run: |
-          set -euxo pipefail
-          cd openwrt
-          grep -R "define Device/aliyun_ap8220" target/linux/qualcommax/image -n
-          grep -R "aliyun,ap8220" target/linux/qualcommax -n
-          dts=target/linux/qualcommax/dts/ipq8071-ap8220.dts
-          for phy in 24 28; do
-            if ! sed -n "/ethernet-phy@$phy[[:space:]]*{/,/^[[:space:]]*};/p" "$dts" |
-                grep -Eq '^[[:space:]]*reset-deassert-us[[:space:]]*=[[:space:]]*<10000>[[:space:]]*;'; then
-              echo "::error::AP8220 QCA8081 PHY $phy is missing its upstream 10 ms reset delay"
-              exit 1
-            fi
-          done
+        run: bash scripts/prepare-source.sh openwrt
 
-      - name: Apply RAM97 WCSS reservation override (when present on nowifi)
-        if: env.HAS_RAM97 == 'true'
+      - name: Generate and verify optimized config
         shell: bash
-        run: |
-          set -euo pipefail
-          dts=openwrt/target/linux/qualcommax/dts/ipq8071-ap8220.dts
-          printf '\n' >> "$dts"
-          cat ram97/nowifi.dtsi >> "$dts"
-
-      - name: Patch AP8220 profile to remove WiFi default packages (nowifi only)
-        if: env.VARIANT == 'nowifi'
-        shell: bash
-        run: |
-          set -euxo pipefail
-          cd openwrt
-          python3 <<'PY'
-          from pathlib import Path
-          import re, sys
-
-          target = None
-          for p in Path("target/linux/qualcommax/image").glob("*.mk"):
-              if "define Device/aliyun_ap8220" in p.read_text(errors="ignore"):
-                  target = p
-                  break
-          if target is None:
-              sys.exit("ERROR: Cannot find AP8220 image recipe.")
-
-          text = target.read_text()
-          block_re = re.compile(r'(define Device/aliyun_ap8220\n)(.*?)(\nendef)', re.S)
-          m = block_re.search(text)
-          if not m:
-              sys.exit("ERROR: Cannot parse AP8220 image recipe block.")
-
-          head, body, tail = m.groups()
-          remove_wifi = (
-              "DEVICE_PACKAGES += "
-              "-ipq-wifi-aliyun_ap8220 -ath11k-firmware-ipq8074 "
-              "-kmod-ath -kmod-ath11k -kmod-ath11k-ahb -kmod-ath11k-pci "
-              "-kmod-cfg80211 -kmod-mac80211 "
-              "-wpad -wpad-basic -wpad-basic-mbedtls -wpad-mini -wpad-openssl -wpad-mbedtls "
-              "-hostapd -hostapd-common -iw -iw-full -iwinfo -wireless-regdb"
-          )
-          body2 = body.rstrip() + '\n\t' + remove_wifi
-          target.write_text(text[:m.start()] + head + body2 + tail + text[m.end():])
-          print(f"Patched AP8220 image recipe: {target}")
-          PY
-
-      - name: Add OpenClash package
-        shell: bash
-        run: |
-          set -euxo pipefail
-          cd openwrt
-          rm -rf /tmp/OpenClash package/custom/luci-app-openclash
-          mkdir -p package/custom
-          git init /tmp/OpenClash
-          git -C /tmp/OpenClash fetch --depth=1 https://github.com/vernesong/OpenClash.git "$OPENCLASH_SHA"
-          git -C /tmp/OpenClash checkout --detach FETCH_HEAD
-          test "$(git -C /tmp/OpenClash rev-parse HEAD)" = "$OPENCLASH_SHA"
-          cp -r /tmp/OpenClash/luci-app-openclash package/custom/luci-app-openclash
-          test -f package/custom/luci-app-openclash/Makefile
-
-      - name: Update feeds cleanly and overlay pinned packages
-        shell: bash
-        run: |
-          set -euxo pipefail
-          cd openwrt
-
-          # Reset previously overlaid feed repos so incremental feeds update never hits dirty worktrees
-          for feed in feeds/*; do
-            if [[ -d "$feed/.git" ]]; then
-              git -C "$feed" reset --hard HEAD
-              git -C "$feed" clean -fdx
-            fi
-          done
-
-          ./scripts/feeds update -a
-
-          rm -rf /tmp/openwrt-vpn-packages /tmp/openwrt-tailscale-luci
-          git init /tmp/openwrt-vpn-packages
-          for spec in "tailscale:$TAILSCALE_SHA" "openvpn:$OPENVPN_SHA"; do
-            pkg="${spec%%:*}"
-            sha="${spec#*:}"
-            git -C /tmp/openwrt-vpn-packages fetch --depth=1 https://github.com/openwrt/packages.git "$sha"
-            test "$(git -C /tmp/openwrt-vpn-packages rev-parse FETCH_HEAD)" = "$sha"
-            test -f "feeds/packages/net/$pkg/Makefile"
-            rm -rf "feeds/packages/net/$pkg"
-            git -C /tmp/openwrt-vpn-packages archive "$sha" "net/$pkg" | tar -xf - -C feeds/packages
-            test -f "feeds/packages/net/$pkg/Makefile"
-          done
-
-          TS_LUCI_PATH=applications/luci-app-tailscale-community
-          git init /tmp/openwrt-tailscale-luci
-          git -C /tmp/openwrt-tailscale-luci fetch --depth=1 https://github.com/openwrt/luci.git "$TAILSCALE_LUCI_SHA"
-          test "$(git -C /tmp/openwrt-tailscale-luci rev-parse FETCH_HEAD)" = "$TAILSCALE_LUCI_SHA"
-          test -f feeds/luci/luci.mk
-          rm -rf "feeds/luci/$TS_LUCI_PATH"
-          git -C /tmp/openwrt-tailscale-luci archive "$TAILSCALE_LUCI_SHA" "$TS_LUCI_PATH" | tar -xf - -C feeds/luci
-          test -f "feeds/luci/$TS_LUCI_PATH/Makefile"
-          git -C /tmp/openwrt-tailscale-luci fetch --depth=1 https://github.com/openwrt/luci.git "$OPENVPN_LUCI_SHA"
-          test "$(git -C /tmp/openwrt-tailscale-luci rev-parse FETCH_HEAD)" = "$OPENVPN_LUCI_SHA"
-          bash ../openvpn/prepare.sh /tmp/openwrt-tailscale-luci "$OPENVPN_LUCI_SHA"
-          bash ../tailscale/prepare.sh
-
-          ./scripts/feeds update -i packages luci
-          ./scripts/feeds install -a
-
-          version() { sed -nE 's/^PKG_VERSION[[:space:]]*:?=[[:space:]]*([^[:space:]]+).*/\1/p' "$1"; }
-          TS_VERSION="$(version feeds/packages/net/tailscale-official/Makefile)"
-          OVPN_VERSION="$(version feeds/packages/net/openvpn/Makefile)"
-          OC_VERSION="$(version package/custom/luci-app-openclash/Makefile)"
-          for v in "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION"; do
-            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected version: $v"; exit 1; }
-          done
-          ts_minor="$(cut -d. -f2 <<< "$TS_VERSION")"
-          (( 10#$ts_minor % 2 == 0 ))
-          test "$(printf '%s\n' 1.106.6 "$TS_VERSION" | sort -V | head -1)" = 1.106.6
-          test "$(printf '%s\n' 2.7.10 "$OVPN_VERSION" | sort -V | head -1)" = 2.7.10
-          test "$(readlink -f package/feeds/packages/tailscale-official/Makefile)" = "$(realpath feeds/packages/net/tailscale-official/Makefile)"
-          test "$(readlink -f package/feeds/packages/openvpn/Makefile)" = "$(realpath feeds/packages/net/openvpn/Makefile)"
-          test "$(readlink -f package/feeds/luci/luci-app-tailscale-community/Makefile)" = "$(realpath feeds/luci/$TS_LUCI_PATH/Makefile)"
-          test "$(readlink -f package/feeds/luci/luci-proto-openvpn/Makefile)" = "$(realpath feeds/luci/protocols/luci-proto-openvpn/Makefile)"
-
-          {
-            echo "openvpn-luci=$OPENVPN_LUCI_SHA repo=openwrt/luci branch=master package=luci-proto-openvpn"
-            echo "lede=$SOURCE_SHA"
-            echo "openclash=$OPENCLASH_SHA version=$OC_VERSION"
-            echo "tailscale=official-arm64 version=$TS_VERSION sha256=$TS_HASH init-feed=$TAILSCALE_SHA"
-            echo "tailscale-luci=$TAILSCALE_LUCI_SHA repo=openwrt/luci branch=openwrt-25.12 package=luci-app-tailscale-community"
-            echo "openvpn=$OPENVPN_SHA version=$OVPN_VERSION"
-            echo "inputs=$INPUTS_SHA"
-            for feed in feeds/*; do
-              [ -d "$feed/.git" ] || continue
-              echo "feed/$(basename "$feed")=$(git -C "$feed" rev-parse HEAD)"
-            done
-          } > ../package-sources.txt
-          printf 'TS_VERSION=%s\nOVPN_VERSION=%s\nOC_VERSION=%s\n' "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION" >> "$GITHUB_ENV"
-
-      - name: Integrate AP8220 NSS ECM management
-        shell: bash
-        working-directory: openwrt
-        run: |
-          set -euo pipefail
-          for node_bin in /opt/actions-runner/externals/node24/bin /opt/actions-runner/externals/node20/bin; do
-            if [[ -x "$node_bin/node" ]]; then
-              export PATH="$node_bin:$PATH"
-              break
-            fi
-          done
-          node --version
-          bash ../nss/prepare.sh
-          bash ../nss/test.sh
-          node ../nss/test-selector.js
-
-      - name: Generate optimized config
-        shell: bash
-        run: |
-          set -euxo pipefail
-          cd openwrt
-
-          cat > .config <<'CONFIG_EOF'
-          CONFIG_TARGET_qualcommax=y
-          CONFIG_TARGET_qualcommax_ipq807x=y
-          CONFIG_TARGET_qualcommax_ipq807x_DEVICE_aliyun_ap8220=y
-
-          CONFIG_PACKAGE_luci=y
-          CONFIG_PACKAGE_luci-app-opkg=y
-          CONFIG_PACKAGE_luci-app-firewall=y
-
-          CONFIG_PACKAGE_luci-app-openclash=y
-          CONFIG_PACKAGE_luci-app-vlmcsd=y
-          CONFIG_PACKAGE_luci-app-upnp=y
-          CONFIG_PACKAGE_luci-app-cpufreq=y
-          # CONFIG_PACKAGE_tailscale is not set
-          CONFIG_PACKAGE_tailscale-official=y
-          CONFIG_PACKAGE_luci-app-tailscale-community=y
-          CONFIG_PACKAGE_rpcd-mod-ucode=y
-          CONFIG_PACKAGE_openvpn-openssl=y
-          # CONFIG_PACKAGE_luci-app-openvpn is not set
-          CONFIG_PACKAGE_luci-proto-openvpn=y
-          # CONFIG_OPENVPN_openssl_ENABLE_DCO is not set
-          # CONFIG_PACKAGE_openvpn-mbedtls is not set
-          # CONFIG_PACKAGE_openvpn-wolfssl is not set
-          CONFIG_PACKAGE_kmod-tun=y
-          CONFIG_PACKAGE_firewall4=y
-          CONFIG_PACKAGE_kmod-qca-nss-ecm=y
-          CONFIG_PACKAGE_nss-firmware-ipq8074=y
-          CONFIG_PACKAGE_dnsmasq-full=y
-          CONFIG_PACKAGE_dnsmasq_full_nftset=y
-          CONFIG_PACKAGE_kmod-nft-tproxy=y
-          CONFIG_PACKAGE_kmod-inet-diag=y
-          CONFIG_PACKAGE_luci-compat=y
-
-          CONFIG_PACKAGE_ca-bundle=y
-          CONFIG_PACKAGE_ca-certificates=y
-          CONFIG_PACKAGE_curl=y
-
-          CONFIG_DEVEL=y
-          CONFIG_CCACHE=y
-
-          # CONFIG_PACKAGE_luci-ssl is not set
-          # CONFIG_PACKAGE_luci-ssl-openssl is not set
-          # CONFIG_PACKAGE_wget-ssl is not set
-
-          # CONFIG_PACKAGE_luci-app-ddns is not set
-          # CONFIG_PACKAGE_ddns-scripts is not set
-          # CONFIG_PACKAGE_ddns-scripts-services is not set
-          # CONFIG_PACKAGE_luci-app-nlbwmon is not set
-          # CONFIG_PACKAGE_nlbwmon is not set
-          # CONFIG_PACKAGE_luci-app-wol is not set
-          # CONFIG_PACKAGE_etherwake is not set
-          # CONFIG_PACKAGE_wol is not set
-          CONFIG_EOF
-
-          if [[ "$VARIANT" == "wifi" ]]; then
-            cat >> .config <<'WIFI_EOF'
-          CONFIG_PACKAGE_ipq-wifi-aliyun_ap8220=y
-          WIFI_EOF
-          else
-            cat >> .config <<'NOWIFI_EOF'
-          # CONFIG_PACKAGE_ipq-wifi-aliyun_ap8220 is not set
-          # CONFIG_PACKAGE_ath11k-firmware-ipq8074 is not set
-          # CONFIG_PACKAGE_kmod-ath is not set
-          # CONFIG_PACKAGE_kmod-ath11k is not set
-          # CONFIG_PACKAGE_kmod-ath11k-ahb is not set
-          # CONFIG_PACKAGE_kmod-ath11k-pci is not set
-          # CONFIG_PACKAGE_kmod-cfg80211 is not set
-          # CONFIG_PACKAGE_kmod-mac80211 is not set
-          # CONFIG_PACKAGE_wireless-regdb is not set
-          # CONFIG_PACKAGE_hostapd-common is not set
-          # CONFIG_PACKAGE_wpad is not set
-          # CONFIG_PACKAGE_wpad-basic is not set
-          # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
-          # CONFIG_PACKAGE_wpad-mini is not set
-          # CONFIG_PACKAGE_wpad-openssl is not set
-          # CONFIG_PACKAGE_wpad-mbedtls is not set
-          # CONFIG_PACKAGE_iw is not set
-          # CONFIG_PACKAGE_iw-full is not set
-          # CONFIG_PACKAGE_iwinfo is not set
-          CONFIG_PACKAGE_libiwinfo=y
-          CONFIG_PACKAGE_libiwinfo-data=y
-          CONFIG_PACKAGE_rpcd-mod-iwinfo=y
-          # CONFIG_PACKAGE_libiwinfo-lua is not set
-          NOWIFI_EOF
-          fi
-
-          sed -i 's/^[[:space:]]*//' .config
-          make defconfig
-
-          python3 <<'PY'
-          from pathlib import Path
-          import os, re
-
-          cfg = Path(".config")
-          text = cfg.read_text()
-          disable = [
-              "PACKAGE_luci-app-ddns", "PACKAGE_ddns-scripts", "PACKAGE_ddns-scripts-services",
-              "PACKAGE_ddns-scripts_aliyun", "PACKAGE_ddns-scripts_dnspod", "PACKAGE_ddns-scripts_no-ip_com",
-              "PACKAGE_ddns-scripts_cloudflare", "PACKAGE_ddns-scripts-cnkuai", "PACKAGE_ddns-scripts-digitalocean",
-              "PACKAGE_ddns-scripts-freedns", "PACKAGE_ddns-scripts-gandi", "PACKAGE_ddns-scripts-gcp",
-              "PACKAGE_ddns-scripts-godaddy", "PACKAGE_ddns-scripts-huaweicloud", "PACKAGE_ddns-scripts-luadns",
-              "PACKAGE_ddns-scripts-noip", "PACKAGE_ddns-scripts-ns1", "PACKAGE_ddns-scripts-nsupdate",
-              "PACKAGE_ddns-scripts-one", "PACKAGE_ddns-scripts-pdns", "PACKAGE_ddns-scripts-porkbun",
-              "PACKAGE_ddns-scripts-route53", "PACKAGE_ddns-scripts-utils",
-              "PACKAGE_luci-app-nlbwmon", "PACKAGE_nlbwmon", "PACKAGE_luci-app-bandwidthd",
-              "PACKAGE_bandwidthd", "PACKAGE_bandwidthd-php", "PACKAGE_bandwidthd-pgsql",
-              "PACKAGE_bandwidthd-sqlite", "PACKAGE_luci-app-wol", "PACKAGE_etherwake",
-              "PACKAGE_etherwake-nfqueue", "PACKAGE_wol",
-          ]
-          if os.environ["VARIANT"] == "nowifi":
-              disable.extend([
-                  "PACKAGE_ipq-wifi-aliyun_ap8220", "PACKAGE_ath11k-firmware-ipq8074",
-                  "PACKAGE_kmod-ath", "PACKAGE_ATH_DFS", "PACKAGE_kmod-ath11k",
-                  "PACKAGE_kmod-ath11k-ahb", "PACKAGE_kmod-ath11k-pci",
-                  "PACKAGE_kmod-cfg80211", "PACKAGE_kmod-mac80211",
-                  "PACKAGE_MAC80211_NSS_SUPPORT", "PACKAGE_MAC80211_DEBUGFS", "PACKAGE_MAC80211_MESH",
-                  "PACKAGE_wireless-regdb", "PACKAGE_hostapd", "PACKAGE_hostapd-common",
-                  "PACKAGE_wpad", "PACKAGE_wpad-basic", "PACKAGE_wpad-basic-mbedtls",
-                  "PACKAGE_wpad-mini", "PACKAGE_wpad-openssl", "PACKAGE_wpad-mbedtls",
-                  "PACKAGE_wpa-cli", "PACKAGE_wpa-supplicant", "PACKAGE_wpa-supplicant-basic",
-                  "PACKAGE_wpa-supplicant-mbedtls", "PACKAGE_wpa-supplicant-openssl",
-                  "PACKAGE_iw", "PACKAGE_iw-full", "PACKAGE_iwinfo",
-              ])
-
-          for opt in disable:
-              pattern = re.compile(rf'^(?:CONFIG_{re.escape(opt)}=[ym]|# CONFIG_{re.escape(opt)} is not set)\n?', re.M)
-              replacement = f"# CONFIG_{opt} is not set\n"
-              text = pattern.sub(replacement, text) if pattern.search(text) else text + replacement
-
-          lines = text.splitlines()
-          last = {}
-          key_re = re.compile(r'^(?:# )?CONFIG_([^ =]+)(?:=| is not set)')
-          for i, line in enumerate(lines):
-              m = key_re.match(line)
-              if m:
-                  last[m.group(1)] = i
-          out = [line for i, line in enumerate(lines) if not (m := key_re.match(line)) or last[m.group(1)] == i]
-          cfg.write_text("\n".join(out) + "\n")
-          PY
-
-          make defconfig
-
-          # Preserve .config mtime if content is identical to previous build to maximize incremental hits
-          if [[ -f "$RUNNER_TEMP/prev.config" ]] && cmp -s "$RUNNER_TEMP/prev.config" .config; then
-            touch -r "$RUNNER_TEMP/prev.config" .config
-            echo ".config unchanged; preserved timestamp for incremental build."
-          fi
-
-          grep -q '^CONFIG_TARGET_qualcommax_ipq807x_DEVICE_aliyun_ap8220=y' .config
-          grep -q '^CONFIG_CCACHE=y' .config
-          for pkg in luci-app-openclash luci-app-vlmcsd luci-app-upnp luci-app-cpufreq tailscale-official luci-app-tailscale-community rpcd-mod-ucode openvpn-openssl luci-proto-openvpn kmod-tun firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat; do
-            grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || { echo "Missing required config: $pkg"; exit 1; }
-          done
-          if grep -Eq '^CONFIG_PACKAGE_luci-app-openvpn=y|^CONFIG_OPENVPN_openssl_ENABLE_DCO=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
-            echo "Unexpected OpenVPN variant or DCO enabled"; exit 1
-          fi
-          if [[ "$VARIANT" == "nowifi" ]]; then
-            grep -q '^CONFIG_PACKAGE_libiwinfo=y' .config
-            grep -q '^CONFIG_PACKAGE_rpcd-mod-iwinfo=y' .config
-            if grep -Eq '^CONFIG_PACKAGE_(ipq-wifi-aliyun_ap8220|ath11k-firmware-ipq8074|kmod-ath|kmod-ath11k|kmod-ath11k-ahb|kmod-ath11k-pci|kmod-cfg80211|kmod-mac80211|wireless-regdb|hostapd-common|wpad|wpad-basic|wpad-basic-mbedtls|wpad-mini|wpad-openssl|wpad-mbedtls|iw|iw-full|iwinfo)=y' .config; then
-              echo "ERROR: WiFi packages still selected in nowifi build"; exit 1
-            fi
-          fi
-          if grep -q '^CONFIG_PACKAGE_libustream-mbedtls=y' .config && grep -q '^CONFIG_PACKAGE_libustream-openssl=y' .config; then
-            echo "ERROR: libustream SSL backend conflict detected."; exit 1
-          fi
+        env:
+          PREV_CONFIG: ${{ runner.temp }}/prev.config
+        run: bash scripts/generate-config.sh openwrt
 
       - name: Selective incremental clean & download missing sources
         shell: bash
@@ -744,94 +376,18 @@ jobs:
           find bin/targets/qualcommax/ipq807x -maxdepth 3 -type f | sort || true
           exit "$BUILD_STATUS"
 
-      - name: Verify actual firmware manifest
+      - name: Verify firmware manifest, NSS, OpenVPN, Tailscale, and RAM97 DTB
         shell: bash
-        run: |
-          set -euxo pipefail
-          python3 <<'PY'
-          from pathlib import Path
-          import os, re
+        run: bash scripts/verify-firmware.sh openwrt ram97.dtb
 
-          target = Path('openwrt/bin/targets/qualcommax/ipq807x')
-          manifests = [p for p in target.glob('*.manifest') if 'aliyun_ap8220' in p.name]
-          if not manifests:
-              raise SystemExit('AP8220 firmware manifest missing')
-          required = {
-              'luci-app-openclash': os.environ['OC_VERSION'],
-              'tailscale-official': os.environ['TS_VERSION'],
-              'luci-app-tailscale-community': None, 'rpcd-mod-ucode': None,
-              'openvpn-openssl': os.environ['OVPN_VERSION'],
-              'luci-proto-openvpn': None, 'kmod-tun': None,
-              'firewall4': None, 'dnsmasq-full': None, 'kmod-nft-tproxy': None,
-          }
-          required.update(dict.fromkeys((
-              'luci-app-firewall', 'luci-base', 'kmod-qca-nss-ecm', 'kmod-qca-nss-drv',
-              'kmod-qca-nss-dp', 'kmod-qca-ssdk', 'nss-firmware-ipq8074',
-              'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr', 'kmod-qca-nss-drv-pppoe',
-          )))
-          excluded = {
-              'tailscale', 'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts',
-              'luci-app-nlbwmon', 'nlbwmon', 'luci-app-wol', 'etherwake', 'wol',
-              'openvpn-mbedtls', 'openvpn-wolfssl',
-          }
-          if os.environ['VARIANT'] == 'wifi':
-              required['ipq-wifi-aliyun_ap8220'] = None
-              wifi_prefixes = ()
-          else:
-              excluded.update({
-                  'ipq-wifi-aliyun_ap8220', 'wireless-regdb', 'iw', 'iw-full', 'iwinfo',
-                  'hostapd-common', 'kmod-cfg80211', 'kmod-mac80211', 'kmod-ath',
-              })
-              wifi_prefixes = ('kmod-ath11k', 'ath11k-firmware', 'wpad', 'hostapd', 'wpa-supplicant', 'wpa-cli')
-
-          for manifest in manifests:
-              packages = {}
-              for line in manifest.read_text().splitlines():
-                  name, sep, version = line.partition(' - ')
-                  if sep:
-                      packages[name.strip()] = version.strip()
-              for name, version in required.items():
-                  actual = packages.get(name)
-                  if actual is None or (version and not re.fullmatch(re.escape(version) + r'(?:[-+].*)?', actual)):
-                      raise SystemExit(f'{manifest}: {name} expected {version}, got {actual}')
-              bad = sorted(n for n in packages if n in excluded or n.startswith(wifi_prefixes))
-              if bad:
-                  raise SystemExit(f'{manifest}: unexpected packages: {bad}')
-          print('Manifest verification passed.')
-          PY
-
-      - name: Verify NSS, OpenVPN, and Tailscale in sysupgrade image
-        shell: bash
-        run: |
-          set -euo pipefail
-          IMG="openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin"
-          bash nss/verify.sh "$IMG"
-          bash tailscale/verify.sh "$IMG"
-
-      - name: Prepare debug artifacts
+      - name: Prepare and self-verify debug artifacts
         if: success()
         shell: bash
         run: |
-          set -euxo pipefail
-          TARGET_DIR="openwrt/bin/targets/qualcommax/ipq807x"
-          FACTORY="${TARGET_DIR}/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-factory.ubi"
-          SYSUPGRADE="${TARGET_DIR}/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin"
-          test -f "$FACTORY"
-          test -f "$SYSUPGRADE"
-
-          rm -rf release-assets
-          mkdir -p release-assets
-          cp "$FACTORY" "$SYSUPGRADE" release-assets/
-          cp openwrt/.config release-assets/config.buildinfo
-          cp "${TARGET_DIR}/feeds.buildinfo" "${TARGET_DIR}/version.buildinfo" "${TARGET_DIR}/sha256sums" "${TARGET_DIR}"/*.manifest release-assets/ 2>/dev/null || true
-          echo "$SOURCE_SHA" > release-assets/lede-source-commit.txt
-          cp package-sources.txt release-assets/
-          (cd release-assets && sha256sum *.ubi *.bin > firmware.sha256)
-
-          if [[ "$HAS_RAM97" == "true" ]]; then
-            bash ram97/verify.sh "$SYSUPGRADE" release-assets/ram97.dtb
-            echo "Experimental AP8220 No WiFi RAM97 (GCP debug build). Ref: $EFFECTIVE_REF" > release-assets/TEST-ONLY.txt
-          fi
+          bash scripts/prepare-assets.sh \
+            --mode gcp-debug \
+            --ref "$EFFECTIVE_REF" \
+            --clean-mode "$CLEAN_MODE"
 
       - name: Upload debug firmware artifact
         if: success()
@@ -848,12 +404,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euxo pipefail
-          TAG="gcp-debug-${VARIANT}-${SOURCE_SHORT}-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" release-assets/* \
+          bash scripts/publish-release.sh \
+            --tag "gcp-debug-${VARIANT}-${SOURCE_SHORT}-${GITHUB_RUN_NUMBER}" \
             --title "GCP Debug AP8220 ${VARIANT} ${SOURCE_SHORT} (#${GITHUB_RUN_NUMBER})" \
-            --notes "Debug build on GCP Spot VM (${EFFECTIVE_REF}, variant=${VARIANT}, ram97=${HAS_RAM97}, clean=${CLEAN_MODE})." \
+            --notes-file release-notes.md \
             --target "$GITHUB_SHA" \
+            --assets-dir release-assets \
             --prerelease
 
       - name: Return persistent build tree and report cache stats
@@ -872,8 +428,8 @@ jobs:
 
           {
             echo "### GCP Spot VM Build Cache Summary"
-            echo "- Variant: \`$VARIANT\` (ram97=\`$HAS_RAM97\`, clean_mode=\`$CLEAN_MODE\`, ref=\`$EFFECTIVE_REF\`)"
-            echo "- Cold tree: \`${{ steps.tree.outputs.cold_tree }}\`"
+            echo "- Variant: \`$VARIANT\` (ram97=\`$HAS_RAM97\`, clean_mode=\`$CLEAN_MODE\`, ref=\`$EFFECTIVE_REF\`, status=\`$JOB_STATUS\`)"
+            echo "- Cold tree: \`${{ steps.tree.outputs.cold_tree }}\`, recovered dirty tree: \`${{ steps.tree.outputs.was_dirty }}\`"
             echo '```'
             "$cc" --show-stats || true
             echo '```'
@@ -889,18 +445,23 @@ jobs:
           PREV_TOOLCHAIN_SHA="${{ steps.tree.outputs.toolchain_sha }}"
           PREV_HAS_RAM97="$HAS_RAM97"
           PREV_RAM97_SHA="$RAM97_SHA"
-          PREV_PATCHES_SHA="$PATCHES_SHA"
           PREV_NSS_SHA="$NSS_SHA"
           PREV_OPENVPN_SHA="$OPENVPN_SHA"
           PREV_OVPN_LOCAL_SHA="$OVPN_LOCAL_SHA"
           PREV_TS_HASH="$TS_HASH"
           PREV_TS_LOCAL_SHA="$TS_LOCAL_SHA"
+          PREV_SCRIPTS_SHA="$SCRIPTS_SHA"
+          PREV_CONFIGS_SHA="$CONFIGS_SHA"
           EOF
             sed -i 's/^[[:space:]]*//' "$TREE_BASE/state.env"
+            rm -f "$TREE_BASE/.dirty"
+          else
+            echo "failed status=$JOB_STATUS run=$GITHUB_RUN_ID" > "$TREE_BASE/.dirty"
           fi
 
-          # Clean transient build logs and scratch repos to keep 50GB disk lean
           rm -rf "$GITHUB_WORKSPACE/build-parallel.log" "$GITHUB_WORKSPACE/build-single.log" \
+                 "$GITHUB_WORKSPACE/ram97.dtb" "$GITHUB_WORKSPACE/release-notes.md" \
+                 "$GITHUB_WORKSPACE/package-sources.txt" \
                  /tmp/OpenClash /tmp/openwrt-vpn-packages /tmp/openwrt-tailscale-luci
 
           {

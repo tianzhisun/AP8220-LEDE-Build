@@ -28,7 +28,7 @@ tzapp@4a400000 0 4a400000 0 200000
 REGIONS
 test "$(fdtget -t x "$dtb" /soc@0/nss-common memory-region)" = "$(fdtget -t x "$dtb" /reserved-memory/nss@40000000 phandle)"
 cat "$tmp/actual"
-echo "FIT $config/$node: WCSS disabled, 97 MiB removed from DT reservations. Hardware validation pending."
+echo "FIT $config/$node: WCSS disabled, 97 MiB removed from DT reservations."
 
 # Verify both MAC consumers in the built FIT, including their increment.
 partition=/soc@0/spi@78b5000/flash@0/partitions/partition@3c0000

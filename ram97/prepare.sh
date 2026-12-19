@@ -1,7 +1,7 @@
 #!/bin/bash
-# RAM97 only, run from LEDE after nss/prepare.sh.
+# AP8220 No WiFi (RAM97), run from LEDE after nss/prepare.sh.
 # PRs #14352, #14353 and #14354 have been merged upstream in coolsnowwolf/lede.
-# Verify those upstream fixes are present and apply only RAM97-specific diagnostics.
+# Verify those upstream fixes remain present.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -28,10 +28,3 @@ test -s target/linux/qualcommax/patches-6.18/0991-product-info.patch || {
 }
 grep -Fq 'aliyun,ap8220-product-info' target/linux/qualcommax/dts/ipq8071-ap8220.dts
 grep -Fq 'AP8220 rootfs is UBI' target/linux/generic/files/drivers/mtd/mtdsplit/mtdsplit.c
-
-# Apply RAM97-only preinit monotonic timing markers (idempotent)
-preinit=package/base-files/files/lib/preinit/80_mount_root
-if ! grep -Fq 'ram97_mark()' "$preinit"; then
-    git apply "$here/preinit-mark.patch"
-fi
-sh -n "$preinit"

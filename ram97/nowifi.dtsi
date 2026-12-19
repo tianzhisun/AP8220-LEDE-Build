@@ -1,4 +1,4 @@
-// AP8220 No WiFi test only. Never boot WCSS with its RAM returned to Linux.
+// AP8220 No WiFi only. Never boot WCSS with its RAM returned to Linux.
 &wifi {
 	status = "disabled";
 	/delete-property/ qcom,rproc;

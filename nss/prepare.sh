@@ -19,10 +19,10 @@ install -Dm755 "$here/defaults" files/etc/uci-defaults/zzzz-ap8220-nss
 sh -n "$init"
 sh -n files/etc/uci-defaults/zzzz-ap8220-nss
 
-# Apply the experimental fixes only to the RAM97 hardware-test device tree.
+# Verify RAM97 and upstream AP8220 fixes when building the No-WiFi device tree.
 if grep -Fq '/delete-node/ &q6_region;' target/linux/qualcommax/dts/ipq8071-ap8220.dts; then
     bash "$here/../ram97/prepare.sh"
-elif [[ ${GITHUB_WORKFLOW:-} == 'AP8220 No WiFi RAM97 hardware test' ]]; then
-    echo 'RAM97 device tree change missing' >&2
+elif [[ ${VARIANT:-} == 'nowifi' ]]; then
+    echo 'RAM97 device tree change missing for nowifi variant' >&2
     exit 1
 fi
