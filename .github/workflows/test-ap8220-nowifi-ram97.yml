@@ -1,0 +1,705 @@
+name: AP8220 No WiFi RAM97 hardware test
+
+on:
+  push:
+    branches: [test/ap8220-nowifi-ram97]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ap8220-nowifi-ram97
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check Lean source update
+    runs-on: ubuntu-22.04
+    outputs:
+      source_sha: ${{ steps.check.outputs.source_sha }}
+      source_short: ${{ steps.check.outputs.source_short }}
+      openclash_sha: ${{ steps.check.outputs.openclash_sha }}
+      ts_stable: ${{ steps.check.outputs.ts_stable }}
+      ts_hash: ${{ steps.check.outputs.ts_hash }}
+      tailscale_sha: ${{ steps.check.outputs.tailscale_sha }}
+      tailscale_luci_sha: ${{ steps.check.outputs.tailscale_luci_sha }}
+      openvpn_sha: ${{ steps.check.outputs.openvpn_sha }}
+      openvpn_luci_sha: ${{ steps.check.outputs.openvpn_luci_sha }}
+      inputs_sha: ${{ steps.check.outputs.inputs_sha }}
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v5
+
+      - name: Check upstream build inputs
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+
+          SOURCE_REPO="https://github.com/coolsnowwolf/lede.git"
+          SOURCE_BRANCH="master"
+
+          LATEST_SHA="$(git ls-remote "$SOURCE_REPO" "refs/heads/$SOURCE_BRANCH" | awk '{print $1}')"
+          if [ -z "$LATEST_SHA" ]; then
+            echo "ERROR: cannot get latest Lean source commit."
+            exit 1
+          fi
+
+          # Track only the relevant package paths, not every packages-feed commit.
+          OPENCLASH_SHA="$(git ls-remote https://github.com/vernesong/OpenClash.git refs/heads/master | awk '{print $1}')"
+          TAILSCALE_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/tailscale&per_page=1' --jq '.[0].sha')"
+          OPENVPN_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/openvpn&per_page=1' --jq '.[0].sha')"
+          OPENVPN_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=master&path=protocols/luci-proto-openvpn&per_page=1' --jq '.[0].sha')"
+          TAILSCALE_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=openwrt-25.12&path=applications/luci-app-tailscale-community&per_page=1' --jq '.[0].sha')"
+          for sha in "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid upstream SHA: $sha"; exit 1; }
+          done
+          # Require the upstream 25.12 fix for GHSA-xwc5-mx58-rh35.
+          FIX_SHA="$(gh api repos/openwrt/luci/commits/756692b --jq .sha)"
+          [[ "$FIX_SHA" =~ ^[0-9a-f]{40}$ ]]
+          FIX_STATUS="$(gh api "repos/openwrt/luci/compare/$FIX_SHA...$TAILSCALE_LUCI_SHA" --jq .status)"
+          case "$FIX_STATUS" in
+            ahead|identical) ;;
+            *) echo "ERROR: Tailscale LuCI source does not include required security fix"; exit 1 ;;
+          esac
+          # Require the upstream generateKey quoting fix.
+          OVPN_FIX=e4ff45ecbc6ad212951815c8c99b2749fbd7de6b
+          case "$(gh api "repos/openwrt/luci/compare/$OVPN_FIX...$OPENVPN_LUCI_SHA" --jq .status)" in
+            ahead|identical) ;;
+            *) echo "Missing OpenVPN LuCI security fix"; exit 1 ;;
+          esac
+          OVPN_TREE="$(git rev-parse HEAD:openvpn)"
+          WORKFLOW_SHA="$(sha256sum .github/workflows/test-ap8220-nowifi-ram97.yml ram97/* | sha256sum | awk '{print $1}')"
+          python3 ram97/sync.py --check
+          NSS_SHA="$(git rev-parse HEAD:nss)"
+          CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
+          bash tailscale/stable.sh > "$RUNNER_TEMP/ts-stable"
+          cat "$RUNNER_TEMP/ts-stable" >> "$GITHUB_OUTPUT"
+          TS_INPUTS="$(git rev-parse HEAD:tailscale):$(sha256sum < "$RUNNER_TEMP/ts-stable")"
+          INPUTS_SHA="$(printf '%s\n' "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA" "$WORKFLOW_SHA" "$OVPN_TREE" "$NSS_SHA" "$CACHE_SHA" "$TS_INPUTS" | sha256sum | awk '{print $1}')"
+          echo "Lean=$LATEST_SHA OpenClash=$OPENCLASH_SHA Tailscale=$TAILSCALE_SHA OpenVPN=$OPENVPN_SHA OpenVPNLuCI=$OPENVPN_LUCI_SHA TailscaleLuCI=$TAILSCALE_LUCI_SHA"
+          echo "source_sha=$LATEST_SHA" >> "$GITHUB_OUTPUT"
+          echo "source_short=${LATEST_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          echo "openclash_sha=$OPENCLASH_SHA" >> "$GITHUB_OUTPUT"
+          echo "tailscale_sha=$TAILSCALE_SHA" >> "$GITHUB_OUTPUT"
+          echo "tailscale_luci_sha=$TAILSCALE_LUCI_SHA" >> "$GITHUB_OUTPUT"
+          echo "openvpn_sha=$OPENVPN_SHA" >> "$GITHUB_OUTPUT"
+          echo "openvpn_luci_sha=$OPENVPN_LUCI_SHA" >> "$GITHUB_OUTPUT"
+          echo "inputs_sha=$INPUTS_SHA" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build AP8220 firmware
+    needs: check
+    runs-on: ubuntu-22.04
+    env:
+      SOURCE_REPO: https://github.com/coolsnowwolf/lede.git
+      SOURCE_SHA: ${{ needs.check.outputs.source_sha }}
+      SOURCE_SHORT: ${{ needs.check.outputs.source_short }}
+      OPENCLASH_SHA: ${{ needs.check.outputs.openclash_sha }}
+      TS_STABLE: ${{ needs.check.outputs.ts_stable }}
+      TS_HASH: ${{ needs.check.outputs.ts_hash }}
+      TAILSCALE_SHA: ${{ needs.check.outputs.tailscale_sha }}
+      TAILSCALE_LUCI_SHA: ${{ needs.check.outputs.tailscale_luci_sha }}
+      OPENVPN_SHA: ${{ needs.check.outputs.openvpn_sha }}
+      OPENVPN_LUCI_SHA: ${{ needs.check.outputs.openvpn_luci_sha }}
+      INPUTS_SHA: ${{ needs.check.outputs.inputs_sha }}
+
+    steps:
+      - name: Checkout build repository
+        uses: actions/checkout@v5
+
+      - name: Free disk space
+        shell: bash
+        run: |
+          set -euxo pipefail
+          df -h
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /usr/local/lib/android || true
+          sudo rm -rf /opt/ghc || true
+          sudo rm -rf /opt/hostedtoolcache/CodeQL || true
+          sudo docker image prune -af || true
+          df -h
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt update
+          sudo apt install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            fastjar flex g++ g++-multilib gawk gcc gcc-multilib gettext git gperf \
+            haveged help2man intltool libelf-dev libglib2.0-dev libncurses5-dev \
+            libssl-dev libtool libyaml-dev mkisofs msmtp ninja-build p7zip-full \
+            patch pkgconf python3 python3-pip python3-ply python3-docutils qemu-utils qemu-user binutils-aarch64-linux-gnu \
+            re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+            upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+
+      - name: Clone fixed Lean source commit
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git clone --filter=blob:none --no-checkout "$SOURCE_REPO" openwrt
+          cd openwrt
+          git fetch --depth=1 origin "$SOURCE_SHA"
+          git checkout --detach "$SOURCE_SHA"
+          git log -1 --oneline
+
+      - name: Verify AP8220 support and upstream PHY delays
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd openwrt
+          grep -R "define Device/aliyun_ap8220" target/linux/qualcommax/image -n
+          grep -R "aliyun,ap8220" target/linux/qualcommax -n
+          grep -R "ipq-wifi-aliyun_ap8220" package target/linux -n || true
+          dts=target/linux/qualcommax/dts/ipq8071-ap8220.dts
+          for phy in 24 28; do
+            if ! sed -n "/ethernet-phy@$phy[[:space:]]*{/,/^[[:space:]]*};/p" "$dts" |
+                grep -Eq '^[[:space:]]*reset-deassert-us[[:space:]]*=[[:space:]]*<10000>[[:space:]]*;'; then
+              echo "::error::AP8220 QCA8081 PHY $phy is missing its upstream 10 ms reset delay"
+              exit 1
+            fi
+          done
+
+      - name: Remove 97 MiB of WCSS reservations on AP8220 only
+        shell: bash
+        run: |
+          set -euo pipefail
+          dts=openwrt/target/linux/qualcommax/dts/ipq8071-ap8220.dts
+          printf '\n' >> "$dts"
+          cat ram97/nowifi.dtsi >> "$dts"
+
+      - name: Patch AP8220 profile to remove WiFi default packages
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd openwrt
+
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          mk_candidates = list(Path("target/linux/qualcommax/image").glob("*.mk"))
+          target = None
+          for p in mk_candidates:
+              t = p.read_text(errors="ignore")
+              if "define Device/aliyun_ap8220" in t:
+                  target = p
+                  break
+
+          if target is None:
+              print("ERROR: Cannot find AP8220 image recipe.")
+              sys.exit(1)
+
+          text = target.read_text()
+          block_re = re.compile(r'(define Device/aliyun_ap8220\n)(.*?)(\nendef)', re.S)
+          m = block_re.search(text)
+          if not m:
+              print("ERROR: Cannot parse AP8220 image recipe block.")
+              sys.exit(1)
+
+          head, body, tail = m.groups()
+          remove_wifi = (
+              "DEVICE_PACKAGES += "
+              "-ipq-wifi-aliyun_ap8220 -ath11k-firmware-ipq8074 "
+              "-kmod-ath -kmod-ath11k -kmod-ath11k-ahb -kmod-ath11k-pci "
+              "-kmod-cfg80211 -kmod-mac80211 "
+              "-wpad -wpad-basic -wpad-basic-mbedtls -wpad-mini -wpad-openssl -wpad-mbedtls "
+              "-hostapd -hostapd-common -iw -iw-full -iwinfo -wireless-regdb"
+          )
+          # Append negative packages, preserving any future wired device dependencies.
+          body2 = body.rstrip() + '\n\t' + remove_wifi
+
+          new_text = text[:m.start()] + head + body2 + tail + text[m.end():]
+          target.write_text(new_text)
+
+          print(f"Patched AP8220 image recipe: {target}")
+          print("---- AP8220 block after patch ----")
+          patched = block_re.search(new_text).group(0)
+          print(patched)
+          PY
+
+      - name: Add OpenClash package
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd openwrt
+          mkdir -p package/custom
+          git init /tmp/OpenClash
+          git -C /tmp/OpenClash fetch --depth=1 https://github.com/vernesong/OpenClash.git "$OPENCLASH_SHA"
+          git -C /tmp/OpenClash checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/OpenClash rev-parse HEAD)" = "$OPENCLASH_SHA"
+          cp -r /tmp/OpenClash/luci-app-openclash package/custom/luci-app-openclash
+          test -f package/custom/luci-app-openclash/Makefile
+
+      - name: Update feeds
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd openwrt
+          ./scripts/feeds update -a
+
+          # Import OpenVPN and the OpenWrt Tailscale service files from pinned commits.
+          # Keep Lean's base system, LuCI, Go toolchain and NSS packages unchanged.
+          git init /tmp/openwrt-vpn-packages
+          for spec in "tailscale:$TAILSCALE_SHA" "openvpn:$OPENVPN_SHA"; do
+            pkg="${spec%%:*}"
+            sha="${spec#*:}"
+            git -C /tmp/openwrt-vpn-packages fetch --depth=1 https://github.com/openwrt/packages.git "$sha"
+            test "$(git -C /tmp/openwrt-vpn-packages rev-parse FETCH_HEAD)" = "$sha"
+            test -f "feeds/packages/net/$pkg/Makefile"
+            rm -rf "feeds/packages/net/$pkg"
+            git -C /tmp/openwrt-vpn-packages archive "$sha" "net/$pkg" | tar -xf - -C feeds/packages
+            test -f "feeds/packages/net/$pkg/Makefile"
+          done
+          # Overlay only the official Tailscale LuCI application, retaining Lean's luci.mk.
+          TS_LUCI_PATH=applications/luci-app-tailscale-community
+          git init /tmp/openwrt-tailscale-luci
+          git -C /tmp/openwrt-tailscale-luci fetch --depth=1 https://github.com/openwrt/luci.git "$TAILSCALE_LUCI_SHA"
+          test "$(git -C /tmp/openwrt-tailscale-luci rev-parse FETCH_HEAD)" = "$TAILSCALE_LUCI_SHA"
+          test -f feeds/luci/luci.mk
+          rm -rf "feeds/luci/$TS_LUCI_PATH"
+          git -C /tmp/openwrt-tailscale-luci archive "$TAILSCALE_LUCI_SHA" "$TS_LUCI_PATH" | tar -xf - -C feeds/luci
+          test -f "feeds/luci/$TS_LUCI_PATH/Makefile"
+          git -C /tmp/openwrt-tailscale-luci fetch --depth=1 https://github.com/openwrt/luci.git "$OPENVPN_LUCI_SHA"
+          test "$(git -C /tmp/openwrt-tailscale-luci rev-parse FETCH_HEAD)" = "$OPENVPN_LUCI_SHA"
+          bash ../openvpn/prepare.sh /tmp/openwrt-tailscale-luci "$OPENVPN_LUCI_SHA"
+          # Rebuild the feed indexes after replacing recipes; do not update feeds again.
+          bash ../tailscale/prepare.sh
+          ./scripts/feeds update -i packages luci
+          ./scripts/feeds install -a
+
+          version() { sed -nE 's/^PKG_VERSION[[:space:]]*:?=[[:space:]]*([^[:space:]]+).*/\1/p' "$1"; }
+          TS_VERSION="$(version feeds/packages/net/tailscale-official/Makefile)"
+          OVPN_VERSION="$(version feeds/packages/net/openvpn/Makefile)"
+          OC_VERSION="$(version package/custom/luci-app-openclash/Makefile)"
+          for v in "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION"; do
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected version: $v"; exit 1; }
+          done
+          # Tailscale's even minor versions are stable releases; reject regressions.
+          ts_minor="$(cut -d. -f2 <<< "$TS_VERSION")"
+          (( 10#$ts_minor % 2 == 0 ))
+          test "$(printf '%s\n' 1.106.6 "$TS_VERSION" | sort -V | head -1)" = 1.106.6
+          test "$(printf '%s\n' 2.7.10 "$OVPN_VERSION" | sort -V | head -1)" = 2.7.10
+          # Fail if the installed feed links do not resolve to the intended recipes.
+          test "$(readlink -f package/feeds/packages/tailscale-official/Makefile)" = "$(realpath feeds/packages/net/tailscale-official/Makefile)"
+          test "$(readlink -f package/feeds/packages/openvpn/Makefile)" = "$(realpath feeds/packages/net/openvpn/Makefile)"
+          test "$(readlink -f package/feeds/luci/luci-app-tailscale-community/Makefile)" = "$(realpath feeds/luci/$TS_LUCI_PATH/Makefile)"
+          test "$(readlink -f package/feeds/luci/luci-proto-openvpn/Makefile)" = "$(realpath feeds/luci/protocols/luci-proto-openvpn/Makefile)"
+          {
+            echo "openvpn-luci=$OPENVPN_LUCI_SHA repo=openwrt/luci branch=master package=luci-proto-openvpn"
+            echo "lede=$SOURCE_SHA"
+            echo "openclash=$OPENCLASH_SHA version=$OC_VERSION"
+            echo "tailscale=official-arm64 version=$TS_VERSION sha256=$TS_HASH init-feed=$TAILSCALE_SHA"
+            echo "tailscale-luci=$TAILSCALE_LUCI_SHA repo=openwrt/luci branch=openwrt-25.12 package=luci-app-tailscale-community"
+            echo "openvpn=$OPENVPN_SHA version=$OVPN_VERSION"
+            echo "inputs=$INPUTS_SHA"
+            for feed in feeds/*; do
+              [ -d "$feed/.git" ] || continue
+              echo "feed/$(basename "$feed")=$(git -C "$feed" rev-parse HEAD)"
+            done
+          } > ../package-sources.txt
+          cat ../package-sources.txt
+          printf 'TS_VERSION=%s\nOVPN_VERSION=%s\nOC_VERSION=%s\n' "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION" >> "$GITHUB_ENV"
+
+      - name: Integrate AP8220 NSS ECM management
+        shell: bash
+        working-directory: openwrt
+        run: |
+          set -euo pipefail
+          bash ../nss/prepare.sh
+          bash ../nss/test.sh
+          node ../nss/test-selector.js
+
+      - name: Generate optimized config
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd openwrt
+
+          cat > .config <<'CONFIG_EOF'
+          CONFIG_TARGET_qualcommax=y
+          CONFIG_TARGET_qualcommax_ipq807x=y
+          CONFIG_TARGET_qualcommax_ipq807x_DEVICE_aliyun_ap8220=y
+
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-app-opkg=y
+          CONFIG_PACKAGE_luci-app-firewall=y
+
+          CONFIG_PACKAGE_luci-app-openclash=y
+          CONFIG_PACKAGE_luci-app-vlmcsd=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-app-cpufreq=y
+          # CONFIG_PACKAGE_tailscale is not set
+          CONFIG_PACKAGE_tailscale-official=y
+          CONFIG_PACKAGE_luci-app-tailscale-community=y
+          CONFIG_PACKAGE_rpcd-mod-ucode=y
+          CONFIG_PACKAGE_openvpn-openssl=y
+          # CONFIG_PACKAGE_luci-app-openvpn is not set
+          CONFIG_PACKAGE_luci-proto-openvpn=y
+          # V1 rescue tunnel uses userspace TUN; avoid DCO/backport and NSS VPN coupling.
+          # CONFIG_OPENVPN_openssl_ENABLE_DCO is not set
+          # CONFIG_PACKAGE_openvpn-mbedtls is not set
+          # CONFIG_PACKAGE_openvpn-wolfssl is not set
+          CONFIG_PACKAGE_kmod-tun=y
+          CONFIG_PACKAGE_firewall4=y
+          CONFIG_PACKAGE_kmod-qca-nss-ecm=y
+          CONFIG_PACKAGE_nss-firmware-ipq8074=y
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_dnsmasq_full_nftset=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-inet-diag=y
+          CONFIG_PACKAGE_luci-compat=y
+
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_ca-certificates=y
+          CONFIG_PACKAGE_curl=y
+
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+
+          # No-WiFi build: this AP8220 is used as wired router only.
+          # CONFIG_PACKAGE_ipq-wifi-aliyun_ap8220 is not set
+          # CONFIG_PACKAGE_ath11k-firmware-ipq8074 is not set
+          # CONFIG_PACKAGE_kmod-ath is not set
+          # CONFIG_PACKAGE_kmod-ath11k is not set
+          # CONFIG_PACKAGE_kmod-ath11k-ahb is not set
+          # CONFIG_PACKAGE_kmod-ath11k-pci is not set
+          # CONFIG_PACKAGE_kmod-cfg80211 is not set
+          # CONFIG_PACKAGE_kmod-mac80211 is not set
+          # CONFIG_PACKAGE_wireless-regdb is not set
+          # CONFIG_PACKAGE_hostapd-common is not set
+          # CONFIG_PACKAGE_wpad is not set
+          # CONFIG_PACKAGE_wpad-basic is not set
+          # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+          # CONFIG_PACKAGE_wpad-mini is not set
+          # CONFIG_PACKAGE_wpad-openssl is not set
+          # CONFIG_PACKAGE_wpad-mbedtls is not set
+          # CONFIG_PACKAGE_iw is not set
+          # CONFIG_PACKAGE_iw-full is not set
+          # CONFIG_PACKAGE_iwinfo is not set
+          # LuCI core requires libiwinfo and rpcd-mod-iwinfo even in a no-WiFi build.
+          CONFIG_PACKAGE_libiwinfo=y
+          CONFIG_PACKAGE_libiwinfo-data=y
+          CONFIG_PACKAGE_rpcd-mod-iwinfo=y
+          # CONFIG_PACKAGE_libiwinfo-lua is not set
+
+          # Keep LuCI as HTTP only for now to avoid libustream SSL backend clashes.
+          # CONFIG_PACKAGE_luci-ssl is not set
+          # CONFIG_PACKAGE_luci-ssl-openssl is not set
+          # CONFIG_PACKAGE_wget-ssl is not set
+
+          # Explicitly remove unused LuCI apps and their backends.
+          # CONFIG_PACKAGE_luci-app-ddns is not set
+          # CONFIG_PACKAGE_ddns-scripts is not set
+          # CONFIG_PACKAGE_ddns-scripts-services is not set
+          # CONFIG_PACKAGE_luci-app-nlbwmon is not set
+          # CONFIG_PACKAGE_nlbwmon is not set
+          # CONFIG_PACKAGE_luci-app-wol is not set
+          # CONFIG_PACKAGE_etherwake is not set
+          # CONFIG_PACKAGE_wol is not set
+          CONFIG_EOF
+
+          sed -i 's/^[[:space:]]*//' .config
+
+          # First expand package defaults and dependencies.
+          make defconfig
+
+          # Lean may re-enable some default packages during defconfig.
+          # In Lean/OpenWrt, ./scripts/config is a directory, not a config-edit executable.
+          # Edit the expanded config, then normalize again and fail if dependencies undo the choices.
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          cfg = Path(".config")
+          text = cfg.read_text()
+
+          disable = [
+              "PACKAGE_luci-app-ddns",
+              "PACKAGE_ddns-scripts",
+              "PACKAGE_ddns-scripts-services",
+              "PACKAGE_ddns-scripts_aliyun",
+              "PACKAGE_ddns-scripts_dnspod",
+              "PACKAGE_ddns-scripts_no-ip_com",
+              "PACKAGE_ddns-scripts_cloudflare",
+              "PACKAGE_ddns-scripts-cnkuai",
+              "PACKAGE_ddns-scripts-digitalocean",
+              "PACKAGE_ddns-scripts-dnspod",
+              "PACKAGE_ddns-scripts-freedns",
+              "PACKAGE_ddns-scripts-gandi",
+              "PACKAGE_ddns-scripts-gcp",
+              "PACKAGE_ddns-scripts-godaddy",
+              "PACKAGE_ddns-scripts-huaweicloud",
+              "PACKAGE_ddns-scripts-luadns",
+              "PACKAGE_ddns-scripts-noip",
+              "PACKAGE_ddns-scripts-ns1",
+              "PACKAGE_ddns-scripts-nsupdate",
+              "PACKAGE_ddns-scripts-one",
+              "PACKAGE_ddns-scripts-pdns",
+              "PACKAGE_ddns-scripts-porkbun",
+              "PACKAGE_ddns-scripts-route53",
+              "PACKAGE_ddns-scripts-utils",
+              "PACKAGE_luci-app-nlbwmon",
+              "PACKAGE_nlbwmon",
+              "PACKAGE_luci-app-bandwidthd",
+              "PACKAGE_bandwidthd",
+              "PACKAGE_bandwidthd-php",
+              "PACKAGE_bandwidthd-pgsql",
+              "PACKAGE_bandwidthd-sqlite",
+              "PACKAGE_luci-app-wol",
+              "PACKAGE_etherwake",
+              "PACKAGE_etherwake-nfqueue",
+              "PACKAGE_wol",
+
+              # No-WiFi build: remove WiFi drivers, firmware, AP/STA daemons and wireless UI helpers.
+              "PACKAGE_ipq-wifi-aliyun_ap8220",
+              "PACKAGE_ath11k-firmware-ipq8074",
+              "PACKAGE_kmod-ath",
+              "PACKAGE_ATH_DFS",
+              "PACKAGE_kmod-ath11k",
+              "PACKAGE_kmod-ath11k-ahb",
+              "PACKAGE_kmod-ath11k-pci",
+              "PACKAGE_kmod-cfg80211",
+              "PACKAGE_kmod-mac80211",
+              "PACKAGE_MAC80211_NSS_SUPPORT",
+              "PACKAGE_MAC80211_DEBUGFS",
+              "PACKAGE_MAC80211_MESH",
+              "PACKAGE_wireless-regdb",
+              "PACKAGE_hostapd",
+              "PACKAGE_hostapd-common",
+              "PACKAGE_wpad",
+              "PACKAGE_wpad-basic",
+              "PACKAGE_wpad-basic-mbedtls",
+              "PACKAGE_wpad-mini",
+              "PACKAGE_wpad-openssl",
+              "PACKAGE_wpad-mbedtls",
+              "PACKAGE_wpa-cli",
+              "PACKAGE_wpa-supplicant",
+              "PACKAGE_wpa-supplicant-basic",
+              "PACKAGE_wpa-supplicant-mbedtls",
+              "PACKAGE_wpa-supplicant-openssl",
+              "PACKAGE_iw",
+              "PACKAGE_iw-full",
+              "PACKAGE_iwinfo",
+          ]
+
+          for opt in disable:
+              # Replace CONFIG_FOO=y / CONFIG_FOO=m / # CONFIG_FOO is not set, or append if absent.
+              pattern = re.compile(rf'^(?:CONFIG_{re.escape(opt)}=[ym]|# CONFIG_{re.escape(opt)} is not set)\n?', re.M)
+              replacement = f"# CONFIG_{opt} is not set\n"
+              if pattern.search(text):
+                  text = pattern.sub(replacement, text)
+              else:
+                  text += replacement
+
+          # Remove duplicate lines while keeping the last effective occurrence for CONFIG_* entries.
+          lines = text.splitlines()
+          last = {}
+          key_re = re.compile(r'^(?:# )?CONFIG_([^ =]+)(?:=| is not set)')
+          for i, line in enumerate(lines):
+              m = key_re.match(line)
+              if m:
+                  last[m.group(1)] = i
+
+          out = []
+          for i, line in enumerate(lines):
+              m = key_re.match(line)
+              if m and last[m.group(1)] != i:
+                  continue
+              out.append(line)
+
+          cfg.write_text("\n".join(out) + "\n")
+          PY
+
+          make defconfig
+
+          echo "=== Selected AP8220 target ==="
+          grep -E "CONFIG_TARGET_qualcommax|CONFIG_TARGET_qualcommax_ipq807x|CONFIG_TARGET_qualcommax_ipq807x_DEVICE_aliyun_ap8220" .config
+
+          echo "=== Required packages ==="
+          grep -E "CONFIG_PACKAGE_luci-app-openclash|CONFIG_PACKAGE_luci-app-vlmcsd|CONFIG_PACKAGE_luci-app-upnp|CONFIG_PACKAGE_luci-app-cpufreq|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_kmod-tun" .config || true
+
+          echo "=== Removed packages should stay disabled ==="
+          grep -E "CONFIG_PACKAGE_luci-app-ddns|CONFIG_PACKAGE_ddns-scripts|CONFIG_PACKAGE_luci-app-nlbwmon|CONFIG_PACKAGE_nlbwmon|CONFIG_PACKAGE_luci-app-bandwidthd|CONFIG_PACKAGE_bandwidthd|CONFIG_PACKAGE_luci-app-wol|CONFIG_PACKAGE_etherwake|CONFIG_PACKAGE_wol" .config || true
+
+          echo "=== WiFi packages should stay disabled ==="
+          grep -E "CONFIG_PACKAGE_(ipq-wifi-aliyun_ap8220|ath11k-firmware-ipq8074|kmod-ath|kmod-ath11k|kmod-ath11k-ahb|kmod-ath11k-pci|kmod-cfg80211|kmod-mac80211|wireless-regdb|hostapd-common|wpad|wpad-basic|wpad-basic-mbedtls|wpad-mini|wpad-openssl|wpad-mbedtls|iw|iw-full|iwinfo)" .config || true
+
+          grep -q '^CONFIG_TARGET_qualcommax_ipq807x_DEVICE_aliyun_ap8220=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-vlmcsd=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-upnp=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-cpufreq=y' .config
+          grep -q '^CONFIG_PACKAGE_tailscale-official=y' .config
+          for pkg in luci-app-tailscale-community rpcd-mod-ucode openvpn-openssl luci-proto-openvpn firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat; do
+            grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || { echo "Missing required config: $pkg"; exit 1; }
+          done
+          if grep -Eq '^CONFIG_PACKAGE_luci-app-openvpn=y|^CONFIG_OPENVPN_openssl_ENABLE_DCO=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
+            echo "Unexpected OpenVPN variant or DCO enabled"; exit 1
+          fi
+          grep -q '^CONFIG_PACKAGE_kmod-tun=y' .config
+          grep -q '^CONFIG_PACKAGE_libiwinfo=y' .config
+          grep -q '^CONFIG_PACKAGE_rpcd-mod-iwinfo=y' .config
+
+          if grep -Eq '^CONFIG_PACKAGE_(luci-app-ddns|ddns-scripts|luci-app-nlbwmon|nlbwmon|luci-app-bandwidthd|bandwidthd|luci-app-wol|etherwake|wol)=y' .config; then
+            echo "ERROR: one or more unwanted apps are still selected."
+            grep -E '^CONFIG_PACKAGE_(luci-app-ddns|ddns-scripts|luci-app-nlbwmon|nlbwmon|luci-app-bandwidthd|bandwidthd|luci-app-wol|etherwake|wol)=y' .config
+            exit 1
+          fi
+
+          if grep -Eq '^CONFIG_PACKAGE_(ipq-wifi-aliyun_ap8220|ath11k-firmware-ipq8074|kmod-ath|kmod-ath11k|kmod-ath11k-ahb|kmod-ath11k-pci|kmod-cfg80211|kmod-mac80211|wireless-regdb|hostapd-common|wpad|wpad-basic|wpad-basic-mbedtls|wpad-mini|wpad-openssl|wpad-mbedtls|iw|iw-full|iwinfo)=y' .config; then
+            echo "ERROR: one or more WiFi packages are still selected."
+            grep -E '^CONFIG_PACKAGE_(ipq-wifi-aliyun_ap8220|ath11k-firmware-ipq8074|kmod-ath|kmod-ath11k|kmod-ath11k-ahb|kmod-ath11k-pci|kmod-cfg80211|kmod-mac80211|wireless-regdb|hostapd-common|wpad|wpad-basic|wpad-basic-mbedtls|wpad-mini|wpad-openssl|wpad-mbedtls|iw|iw-full|iwinfo)=y' .config
+            exit 1
+          fi
+
+          if grep -q '^CONFIG_PACKAGE_libustream-mbedtls=y' .config && grep -q '^CONFIG_PACKAGE_libustream-openssl=y' .config; then
+            echo "ERROR: libustream SSL backend conflict detected."
+            grep '^CONFIG_PACKAGE_libustream' .config
+            exit 1
+          fi
+
+      - name: Restore LEDE caches and download sources
+        uses: ./.github/actions/lede-cache
+        with:
+          variant: nowifi
+          fingerprint: ${{ needs.check.outputs.inputs_sha }}
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          set +e
+          cd openwrt
+
+          echo "=== Parallel build start ==="
+          make -j"$(nproc)" V=s 2>&1 | tee ../build-parallel.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "=== Parallel build failed. Retry with single job for clear error ==="
+            make -j1 V=s 2>&1 | tee ../build-single.log
+            BUILD_STATUS=${PIPESTATUS[0]}
+          fi
+
+          echo "=== Firmware output files ==="
+          find bin/targets/qualcommax/ipq807x -maxdepth 3 -type f | sort || true
+
+          exit "$BUILD_STATUS"
+
+      - name: Report compiler cache hits
+        if: always() && env.CCACHE_DIR != ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc=openwrt/staging_dir/host/bin/ccache
+          if [[ ! -x "$cc" ]]; then cc=ccache; fi
+          "$cc" --cleanup
+          {
+            echo '### LEDE ccache'
+            echo '```'
+            "$cc" --show-stats
+            du -sh "$CCACHE_DIR"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify actual firmware manifest
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          import os, re
+
+          target = Path('openwrt/bin/targets/qualcommax/ipq807x')
+          manifests = [p for p in target.glob('*.manifest') if 'aliyun_ap8220' in p.name]
+          if not manifests:
+              raise SystemExit('AP8220 firmware manifest missing')
+          required = {'luci-app-openclash': os.environ['OC_VERSION'],
+                      'tailscale-official': os.environ['TS_VERSION'],
+                      'luci-app-tailscale-community': None, 'rpcd-mod-ucode': None,
+                      'openvpn-openssl': os.environ['OVPN_VERSION'],
+                      'luci-proto-openvpn': None, 'kmod-tun': None,
+                      'firewall4': None, 'dnsmasq-full': None, 'kmod-nft-tproxy': None}
+          required.update(dict.fromkeys((
+              'luci-app-firewall', 'luci-base', 'kmod-qca-nss-ecm', 'kmod-qca-nss-drv',
+              'kmod-qca-nss-dp', 'kmod-qca-ssdk', 'nss-firmware-ipq8074',
+              'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr', 'kmod-qca-nss-drv-pppoe')))
+          excluded = {'tailscale', 'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts', 'luci-app-nlbwmon', 'nlbwmon',
+                      'luci-app-wol', 'etherwake', 'wol', 'openvpn-mbedtls', 'openvpn-wolfssl'}
+          excluded.update({'ipq-wifi-aliyun_ap8220', 'wireless-regdb', 'iw', 'iw-full', 'iwinfo',
+                           'hostapd-common', 'kmod-cfg80211', 'kmod-mac80211', 'kmod-ath'})
+          wifi_prefixes = ('kmod-ath11k', 'ath11k-firmware', 'wpad', 'hostapd', 'wpa-supplicant', 'wpa-cli')
+          for manifest in manifests:
+              packages = {}
+              for line in manifest.read_text().splitlines():
+                  name, sep, version = line.partition(' - ')
+                  if sep:
+                      packages[name.strip()] = version.strip()
+              for name, version in required.items():
+                  actual = packages.get(name)
+                  if actual is None or (version and not re.fullmatch(re.escape(version) + r'(?:[-+].*)?', actual)):
+                      raise SystemExit(f'{manifest}: {name} expected {version}, got {actual}')
+                  print(f'{name}: {actual}')
+              bad = sorted(n for n in packages if n in excluded or n.startswith(wifi_prefixes))
+              if bad:
+                  raise SystemExit(f'{manifest}: unexpected packages: {bad}')
+          PY
+
+      - name: Verify NSS and OpenVPN management in sysupgrade image
+        shell: bash
+        run: bash nss/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
+
+      - name: Verify stripped ARM64 Tailscale, LuCI and remote updater
+        shell: bash
+        run: bash tailscale/verify.sh openwrt/bin/targets/qualcommax/ipq807x/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin
+
+      - name: Verify embedded DTB and prepare test artifacts
+        if: success()
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd openwrt
+
+          TARGET_DIR="bin/targets/qualcommax/ipq807x"
+          FACTORY="${TARGET_DIR}/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-factory.ubi"
+          SYSUPGRADE="${TARGET_DIR}/openwrt-qualcommax-ipq807x-aliyun_ap8220-squashfs-sysupgrade.bin"
+
+          test -f "$FACTORY"
+          test -f "$SYSUPGRADE"
+
+          cd ..
+          rm -rf release-assets
+          mkdir -p release-assets
+
+          cp "openwrt/$FACTORY" release-assets/
+          cp "openwrt/$SYSUPGRADE" release-assets/
+
+          # Info files only. Do not upload packages/*.ipk or full target directory.
+          cp openwrt/.config release-assets/config.buildinfo
+          cp openwrt/bin/targets/qualcommax/ipq807x/feeds.buildinfo release-assets/ 2>/dev/null || true
+          cp openwrt/bin/targets/qualcommax/ipq807x/version.buildinfo release-assets/ 2>/dev/null || true
+          cp openwrt/bin/targets/qualcommax/ipq807x/sha256sums release-assets/ 2>/dev/null || true
+          cp openwrt/bin/targets/qualcommax/ipq807x/*.manifest release-assets/ 2>/dev/null || true
+
+          echo "$SOURCE_SHA" > release-assets/lede-source-commit.txt
+          cp package-sources.txt release-assets/
+          (cd release-assets && sha256sum *.ubi *.bin > firmware.sha256)
+
+          bash ram97/verify.sh "openwrt/$SYSUPGRADE" release-assets/ram97.dtb
+          echo "Experimental AP8220 No WiFi RAM97. Test hardware only. Requires console recovery. No runtime validation." > release-assets/TEST-ONLY.txt
+
+      - name: Upload experimental firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: TEST-ap8220-nowifi-ram97-${{ env.SOURCE_SHORT }}
+          path: release-assets/*
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error

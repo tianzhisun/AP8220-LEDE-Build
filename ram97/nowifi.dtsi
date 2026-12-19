@@ -1,0 +1,14 @@
+// AP8220 No WiFi test only. Never boot WCSS with its RAM returned to Linux.
+&wifi {
+	status = "disabled";
+	/delete-property/ qcom,rproc;
+};
+
+&q6v5_wcss {
+	status = "disabled";
+	/delete-property/ memory-region;
+};
+
+/delete-node/ &q6_region;
+/delete-node/ &q6_etr_region;
+/delete-node/ &m3_dump_region;

@@ -1,0 +1,39 @@
+--- a/package/base-files/files/lib/preinit/80_mount_root
++++ b/package/base-files/files/lib/preinit/80_mount_root
+@@ -33,23 +33,36 @@
+ 	echo $mount_options
+ }
+ 
++# RAM97: use kernel monotonic timestamps, never print archive contents.
++ram97_mark() {
++	[ ! -c /dev/kmsg ] || echo "<6>ram97-preinit: $1" >/dev/kmsg || :
++}
++
+ do_mount_root() {
++	ram97_mark mount-start
+ 	mount_root start "$(compose_rootfs_mount_options)"
++	ram97_mark mount-done
+ 	boot_run_hook preinit_mount_root
++	ram97_mark hooks-done
+ 	[ ! -f /etc/bench.log ] && touch /etc/bench.log
+ 	[ -f /sysupgrade.tgz -o -f /tmp/sysupgrade.tar ] && {
+ 		echo "- config restore -"
++		ram97_mark restore-start
+ 		cp /etc/passwd /etc/group /etc/shadow /tmp
+ 		cd /
+ 		[ -f /sysupgrade.tgz ] && tar xzf /sysupgrade.tgz
+ 		[ -f /tmp/sysupgrade.tar ] && tar xf /tmp/sysupgrade.tar
++		ram97_mark extract-done
+ 		missing_lines /tmp/passwd /etc/passwd >> /etc/passwd
+ 		missing_lines /tmp/group /etc/group >> /etc/group
+ 		missing_lines /tmp/shadow /etc/shadow >> /etc/shadow
+ 		rm /tmp/passwd /tmp/group /tmp/shadow
++		ram97_mark merge-done
+ 		# Prevent configuration corruption on a power loss
+ 		sync
++		ram97_mark sync-done
+ 	}
++	ram97_mark mount-exit
+ }
+ 
+ [ "$INITRAMFS" = "1" ] || boot_hook_add preinit_main do_mount_root
