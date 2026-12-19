@@ -8,9 +8,15 @@ if ! test -f "$ecm/files/qca-nss-ecm.json" ||
     echo "Missing upstream ECM ucitrack mapping (LEDE #14347)" >&2
     exit 1
 fi
-git apply "$here/ecm.patch"
+init="$ecm/files/qca-nss-ecm.init"
+for token in 'rmmod ecm || return 1' 'reload()' 'Firewall flow offloading active, skipping ECM' 'check_bridge_policy'; do
+    if ! grep -Fq "$token" "$init"; then
+        echo "Missing upstream ECM fix (LEDE #14352): $token" >&2
+        exit 1
+    fi
+done
 install -Dm755 "$here/defaults" files/etc/uci-defaults/zzzz-ap8220-nss
-sh -n "$ecm/files/qca-nss-ecm.init"
+sh -n "$init"
 sh -n files/etc/uci-defaults/zzzz-ap8220-nss
 
 # Apply the experimental fixes only to the RAM97 hardware-test device tree.
