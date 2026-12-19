@@ -93,6 +93,7 @@ PY
 
 # 2. Verify NSS, OpenVPN, Tailscale, and (for nowifi) RAM97 DTB inside sysupgrade image.
 cd "$REPO_ROOT"
+bash ipv6/verify.sh "$SYSUPGRADE"
 bash nss/verify.sh "$SYSUPGRADE"
 bash tailscale/verify.sh "$SYSUPGRADE"
 bash policy/verify.sh "$SYSUPGRADE"

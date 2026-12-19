@@ -169,6 +169,10 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
   printf 'TS_VERSION=%s\nOVPN_VERSION=%s\nOC_VERSION=%s\n' "$TS_VERSION" "$OVPN_VERSION" "$OC_VERSION" >> "$GITHUB_ENV"
 fi
 
+# 6b. Patch /lib/netifd/ppp6-up for optional /etc/qwrt-v6.off WAN auto-derive switch.
+bash "$REPO_ROOT/ipv6/prepare.sh" "$PWD"
+bash "$REPO_ROOT/ipv6/test.sh" "$PWD"
+
 # 7. Integrate and unit-test AP8220 NSS ECM (and RAM97 checks for nowifi).
 # Prefer the Actions runner's bundled Node (system Ubuntu 22.04 node v12 lacks node:fs).
 for node_bin in /opt/actions-runner/externals/node24/bin /opt/actions-runner/externals/node20/bin; do

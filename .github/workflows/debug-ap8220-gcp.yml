@@ -62,6 +62,7 @@ jobs:
       ram97_sha: ${{ steps.check.outputs.ram97_sha }}
       scripts_sha: ${{ steps.check.outputs.scripts_sha }}
       configs_sha: ${{ steps.check.outputs.configs_sha }}
+      ipv6_sha: ${{ steps.check.outputs.ipv6_sha }}
     steps:
       - name: Determine checkout ref
         id: ref
@@ -156,6 +157,7 @@ jobs:
       RAM97_SHA: ${{ needs.check.outputs.ram97_sha }}
       SCRIPTS_SHA: ${{ needs.check.outputs.scripts_sha }}
       CONFIGS_SHA: ${{ needs.check.outputs.configs_sha }}
+      IPV6_SHA: ${{ needs.check.outputs.ipv6_sha }}
       PERSIST_ROOT: /srv/lede-work
       CCACHE_DIR: /srv/lede-work/shared/ccache
       CCACHE_MAXSIZE: 4G
@@ -260,6 +262,7 @@ jobs:
           PREV_TS_LOCAL_SHA=""
           PREV_SCRIPTS_SHA=""
           PREV_CONFIGS_SHA=""
+          PREV_IPV6_SHA=""
           if [[ -f "$STATE_FILE" ]]; then
             # shellcheck disable=SC1090
             source "$STATE_FILE" || true
@@ -273,6 +276,7 @@ jobs:
           NEED_BASE_FILES_CLEAN=false
           NEED_OVPN_CLEAN=false
           NEED_TS_CLEAN=false
+          NEED_PPP_CLEAN=false
 
           if [[ "$CLEAN_MODE" == "full-clean" ]] || [[ -n "$PREV_TOOLCHAIN_SHA" && "$PREV_TOOLCHAIN_SHA" != "$TOOLCHAIN_SHA" ]]; then
             NEED_DIRCLEAN=true
@@ -304,6 +308,10 @@ jobs:
             if [[ "$PREV_SCRIPTS_SHA" != "$SCRIPTS_SHA" ]]; then
               NEED_ROOTFS_CLEAN=true
             fi
+            if [[ "$PREV_IPV6_SHA" != "$IPV6_SHA" ]]; then
+              NEED_PPP_CLEAN=true
+              NEED_ROOTFS_CLEAN=true
+            fi
           fi
 
           if [[ "$NEED_DIRCLEAN" == "true" ]]; then
@@ -325,6 +333,7 @@ jobs:
             echo "need_base_files_clean=$NEED_BASE_FILES_CLEAN"
             echo "need_ovpn_clean=$NEED_OVPN_CLEAN"
             echo "need_ts_clean=$NEED_TS_CLEAN"
+            echo "need_ppp_clean=$NEED_PPP_CLEAN"
           } >> "$GITHUB_OUTPUT"
 
           git log -1 --oneline
@@ -367,6 +376,11 @@ jobs:
           if [[ "${{ steps.tree.outputs.need_ts_clean }}" == "true" ]]; then
             echo "Tailscale changed -> cleaning tailscale-official..."
             make package/feeds/packages/tailscale-official/clean || true
+          fi
+          if [[ "${{ steps.tree.outputs.need_ppp_clean }}" == "true" ]]; then
+            echo "IPv6 switch changed -> cleaning ppp package..."
+            make package/network/services/ppp/clean || true
+            rm -f bin/packages/*/base/ppp-*.apk
           fi
 
           make download -j16 || make download -j1 V=s
@@ -466,6 +480,7 @@ jobs:
           PREV_TS_LOCAL_SHA="$TS_LOCAL_SHA"
           PREV_SCRIPTS_SHA="$SCRIPTS_SHA"
           PREV_CONFIGS_SHA="$CONFIGS_SHA"
+          PREV_IPV6_SHA="$IPV6_SHA"
           EOF
             sed -i 's/^[[:space:]]*//' "$TREE_BASE/state.env"
             rm -f "$TREE_BASE/.dirty"

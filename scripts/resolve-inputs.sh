@@ -72,6 +72,7 @@ POLICY_SHA="$(git rev-parse HEAD:policy)"
 SCRIPTS_SHA="$(git rev-parse HEAD:scripts)"
 CONFIGS_SHA="$(git rev-parse HEAD:configs)"
 CACHE_SHA="$(git rev-parse HEAD:.github/actions/lede-cache)"
+IPV6_SHA="$(git rev-parse HEAD:ipv6)"
 WORKFLOW_SHA="$(sha256sum "$WORKFLOW_FILE" | awk '{print $1}')"
 
 TMP_TS="$(mktemp)"
@@ -82,6 +83,7 @@ TS_HASH="$(sed -n 's/^ts_hash=//p' "$TMP_TS")"
 TS_INPUTS="${TS_TREE}:$(sha256sum < "$TMP_TS")"
 
 INPUTS_SHA="$(printf '%s\n' \
+  "$IPV6_SHA" \
   "$VARIANT" "$HAS_RAM97" \
   "$LATEST_SHA" "$OPENCLASH_SHA" "$TAILSCALE_SHA" "$OPENVPN_SHA" \
   "$OPENVPN_LUCI_SHA" "$TAILSCALE_LUCI_SHA" \
@@ -120,6 +122,7 @@ emit_outputs() {
   echo "ram97_sha=$RAM97_SHA"
   echo "scripts_sha=$SCRIPTS_SHA"
   echo "configs_sha=$CONFIGS_SHA"
+  echo "ipv6_sha=$IPV6_SHA"
 }
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

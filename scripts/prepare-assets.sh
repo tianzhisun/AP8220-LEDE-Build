@@ -117,6 +117,7 @@ Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci 
 OpenVPN LuCI: luci-proto-openvpn ($OPENVPN_LUCI_SHA; openwrt/luci master), VPN > OpenVPN
 OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, DCO disabled at build time, CCD directory patch applied
 AP8220 QCA8081: 10 ms reset deassertion delay on both PHYs
+WAN PPP IPv6 auto-derive switch: /lib/netifd/ppp6-up honors /etc/qwrt-v6.off (flag not bundled by default)
 NSS ECM Auto is the default. Older Auto configurations migrate with fw4 flow offloading off.
 Select Qualcomm NSS ECM acceleration in LuCI Firewall to enable it. None disables ECM.
 Input fingerprint: $INPUTS_SHA

@@ -1,0 +1,9 @@
+--- a/package/network/services/ppp/files/lib/netifd/ppp6-up
++++ b/package/network/services/ppp/files/lib/netifd/ppp6-up
+@@ -16,5 +16,6 @@
+ 	done
+ }
+ 
++if [ "$PPP_IPPARAM" = wan ] && [ -f /etc/qwrt-v6.off ]; then exit 0; fi
+ if [ -n "$AUTOIPV6" ]; then
+ 	ZONE=$(fw3 -q network $PPP_IPPARAM 2>/dev/null)
