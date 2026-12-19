@@ -75,7 +75,8 @@ for pkg in \
   luci-app-openclash luci-app-vlmcsd luci-app-upnp luci-app-cpufreq \
   tailscale-official luci-app-tailscale-community rpcd-mod-ucode \
   openvpn-openssl luci-proto-openvpn kmod-tun \
-  firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat; do
+  firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat \
+  mtr-json bind-dig tcpdump-mini iperf3 fping; do
   grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || { echo "ERROR: Missing required config: $pkg" >&2; exit 1; }
 done
 

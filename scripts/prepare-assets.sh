@@ -138,6 +138,9 @@ Included metadata & verified checksums:
 Variant notes:
 $EXTRA_NOTES
 
+Included diagnostic & benchmark tools:
+- mtr-json, bind-dig, tcpdump-mini, iperf3, fping
+
 Explicitly excluded apps & stacks:
 - Dynamic DNS / luci-app-ddns
 - Bandwidth monitor / luci-app-nlbwmon

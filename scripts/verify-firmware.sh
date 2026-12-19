@@ -47,6 +47,7 @@ required.update(dict.fromkeys((
     'luci-app-firewall', 'luci-base', 'kmod-qca-nss-ecm', 'kmod-qca-nss-drv',
     'kmod-qca-nss-dp', 'kmod-qca-ssdk', 'nss-firmware-ipq8074',
     'kmod-qca-nss-drv-bridge-mgr', 'kmod-qca-nss-drv-vlan-mgr', 'kmod-qca-nss-drv-pppoe',
+    'mtr-json', 'bind-dig', 'tcpdump-mini', 'iperf3', 'fping',
 )))
 
 excluded = {
