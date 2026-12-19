@@ -170,14 +170,13 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
 fi
 
 # 7. Integrate and unit-test AP8220 NSS ECM (and RAM97 checks for nowifi).
-if ! command -v node >/dev/null 2>&1; then
-  for node_bin in /opt/actions-runner/externals/node24/bin /opt/actions-runner/externals/node20/bin; do
-    if [[ -x "$node_bin/node" ]]; then
-      export PATH="$node_bin:$PATH"
-      break
-    fi
-  done
-fi
+# Prefer the Actions runner's bundled Node (system Ubuntu 22.04 node v12 lacks node:fs).
+for node_bin in /opt/actions-runner/externals/node24/bin /opt/actions-runner/externals/node20/bin; do
+  if [[ -x "$node_bin/node" ]]; then
+    export PATH="$node_bin:$PATH"
+    break
+  fi
+done
 node --version
 bash "$REPO_ROOT/nss/prepare.sh"
 bash "$REPO_ROOT/nss/test.sh"
