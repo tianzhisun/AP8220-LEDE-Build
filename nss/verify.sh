@@ -35,6 +35,10 @@ test -x usr/libexec/luci-firewall-status
 grep -Fq 'Firewall flow offloading active, skipping ECM' etc/init.d/qca-nss-ecm
 grep -Fq 'load_ecm "$mode"' etc/init.d/qca-nss-ecm
 grep -Eq "option[[:space:]]+acceleration_engine[[:space:]]+'auto'" etc/config/ecm
+grep -Fq 'set_accel_delay' etc/init.d/qca-nss-ecm
+grep -Fq "option accel_delay_pkts '24'" etc/config/ecm
+grep -Fq 'ecm_delay' usr/libexec/luci-firewall-status
+grep -Fq 'accel_delay_pkts' www/luci-static/resources/view/firewall/zones.js
 grep -Fq 'ecm_available=true' usr/libexec/luci-firewall-status
 grep -Fq '/usr/share/ucitrack/qca-nss-ecm.json' usr/libexec/luci-firewall-status
 for token in 'Qualcomm NSS ECM acceleration' ecm_available acceleration_engine disabled flow_offloading_hw; do

@@ -15,9 +15,24 @@ for token in 'rmmod ecm || return 1' 'reload()' 'Firewall flow offloading active
         exit 1
     fi
 done
+# Patch both source trees before the feed application is compiled.
+patch_file="$here/ecm-delay.patch"
+if patch --batch --forward --dry-run -F0 -p1 < "$patch_file" >/dev/null; then
+    patch --batch --forward -F0 -p1 < "$patch_file"
+elif ! patch --batch --reverse --dry-run -F0 -p1 < "$patch_file" >/dev/null; then
+    echo 'Unexpected ECM or LuCI source, check ECM delay patch' >&2
+    exit 1
+fi
+sh -n feeds/luci/applications/luci-app-firewall/root/usr/libexec/luci-firewall-status
 install -Dm755 "$here/defaults" files/etc/uci-defaults/zzzz-ap8220-nss
 sh -n "$init"
 sh -n files/etc/uci-defaults/zzzz-ap8220-nss
+
+# Fix Linux 6.18 tcp_no_window_check lookup and fix up conntrack TCP flags on HPPE/NSS offload.
+install -Dm644 "$here/0026-nss-ecm-fix-6.18-tcp-no-window-check.patch" \
+    "$ecm/patches/0026-nss-ecm-fix-6.18-tcp-no-window-check.patch"
+install -Dm644 "$here/0027-nss-ecm-fixup-conntrack-tcp-on-nss-offload.patch" \
+    "$ecm/patches/0027-nss-ecm-fixup-conntrack-tcp-on-nss-offload.patch"
 
 # Patch qca-nss-ecm.defaults so fw4 builds drop legacy fw3 family/reload options
 # (qca-nss-ecm.firewall is a no-op under fw4) and clean up stale firewall.qcanssecm.

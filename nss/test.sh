@@ -7,7 +7,13 @@ sed "s|/sys/|$tmp/sys/|g; s|/etc/sysctl.d/|$tmp/|g" \
   package/qca/qca-nss-ecm/files/qca-nss-ecm.init > "$tmp/init"
 . "$tmp/init"
 config_load() { :; }
-config_get() { printf -v "$1" '%s' "${engine:-$4}"; }
+config_get() {
+  case "$3" in
+    acceleration_engine) printf -v "$1" '%s' "${engine:-$4}" ;;
+    accel_delay_pkts) printf -v "$1" '%s' "${test_delay:-$4}" ;;
+    *) return 1 ;;
+  esac
+}
 uci_get() { echo 0; }
 logger() { :; }
 sleep() { :; }
@@ -55,6 +61,23 @@ flow=0 engine=auto expected=0
 reload
 test -d "$tmp/sys/module/ecm"
 
+# Absent debugfs was exercised above. Now verify canonical decimal input and fallback.
+delay_file="$tmp/sys/kernel/debug/ecm/ecm_classifier_default/accel_delay_pkts"
+mkdir -p "$(dirname "$delay_file")"
+touch "$delay_file"
+for test_delay in {0..128}; do
+  set_accel_delay
+  test "$(cat "$delay_file")" = "$test_delay"
+done
+for test_delay in '' 129 -1 08 1.5 +1 '1 2' x 9999999999999; do
+  echo 0 > "$delay_file"
+  set_accel_delay
+  test "$(cat "$delay_file")" = 24
+done
+test_delay=0
+reload
+test "$(cat "$delay_file")" = 0
+
 # Verify patched qca-nss-ecm.defaults under both fw4 (cleanup only) and non-fw4 (legacy include).
 defaults_src=package/qca/qca-nss-ecm/files/qca-nss-ecm.defaults
 sh -n "$defaults_src"
@@ -92,3 +115,17 @@ if grep -Eq '^[[:space:]]*[^#[:space:]]' "$drv_sysctl"; then
 fi
 
 echo 'Verified ECM migration, fw4 defaults guard, NSS sysctl cleanup, module selection, disable, conflict guard and re-enable'
+
+# Verify the existing read-only status endpoint without calling host firewall tools.
+helper=feeds/luci/applications/luci-app-firewall/root/usr/libexec/luci-firewall-status
+sed -n '/^ecm_delay=null/,$p' "$helper" | sed "s|/sys/|$tmp/sys/|g" > "$tmp/status"
+nat_mode=disabled tcp_cca=bbr hnat_available=false ppe_bind_rate_available=false
+ecm_available=true
+for value in 0 24 128 129 1.5 bogus; do
+  echo "$value" > "$delay_file"
+  case "$value" in 0|24|128) want="$value" ;; *) want=null ;; esac
+  ( . "$tmp/status" ) | python3 -c 'import json,sys; assert json.load(sys.stdin)["ecm_delay"] == json.loads(sys.argv[1])' "$want"
+done
+rm "$delay_file"
+( . "$tmp/status" ) | python3 -c 'import json,sys; assert json.load(sys.stdin)["ecm_delay"] is None'
+echo 'Verified active ECM delay, invalid and unavailable runtime values'

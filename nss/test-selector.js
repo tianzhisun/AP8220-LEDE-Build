@@ -27,3 +27,18 @@ for (const value of ['0', '4', '1', '4', '2', '4']) {
   assert.equal(o.load('defaults'), value);
 }
 console.log('Verified LuCI None, software, hardware and NSS Auto transitions');
+
+const delay = zones.split("s.option(form.Value, 'accel_delay_pkts'")[1];
+assert.ok(delay && delay.includes("range(0,128)"));
+const code = delay.match(/o\.load\s*=\s*function[\s\S]*?o\.write\s*=\s*function[\s\S]*?\n\s*};/);
+assert.ok(code);
+const field = {};
+vm.runInNewContext(code[0], { o: field, uci });
+assert.equal(field.load(), '24');
+for (const value of ['0', '08', '24', '128']) {
+  field.write('defaults', value);
+  assert.equal(field.load(), String(Number(value)));
+  assert.equal(store.firewall.accel_delay_pkts, undefined);
+  assert.equal(store.ecm.acceleration_engine, 'auto');
+}
+console.log('Verified ECM delay default, zero and UCI namespace');
