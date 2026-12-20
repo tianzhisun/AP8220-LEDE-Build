@@ -15,6 +15,15 @@ for token in 'rmmod ecm || return 1' 'reload()' 'Firewall flow offloading active
         exit 1
     fi
 done
+# Patch both source trees before the feed application is compiled.
+patch_file="$here/ecm-delay.patch"
+if patch --batch --forward --dry-run -F0 -p1 < "$patch_file" >/dev/null; then
+    patch --batch --forward -F0 -p1 < "$patch_file"
+elif ! patch --batch --reverse --dry-run -F0 -p1 < "$patch_file" >/dev/null; then
+    echo 'Unexpected ECM or LuCI source, check ECM delay patch' >&2
+    exit 1
+fi
+sh -n feeds/luci/applications/luci-app-firewall/root/usr/libexec/luci-firewall-status
 install -Dm755 "$here/defaults" files/etc/uci-defaults/zzzz-ap8220-nss
 sh -n "$init"
 sh -n files/etc/uci-defaults/zzzz-ap8220-nss
