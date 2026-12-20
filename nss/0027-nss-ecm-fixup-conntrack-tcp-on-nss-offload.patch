@@ -1,0 +1,86 @@
+diff -ruN /srv/agent/work/ecm-sync-study/fix-p26/frontends/nss/ecm_nss_ipv4.c /srv/agent/work/ecm-sync-study/fix-p27/frontends/nss/ecm_nss_ipv4.c
+--- a/frontends/nss/ecm_nss_ipv4.c	2026-12-20 22:52:34.928457453 +0800
++++ b/frontends/nss/ecm_nss_ipv4.c	2026-12-20 23:16:54.938088654 +0800
+@@ -577,6 +577,13 @@
+ 		if ((int32_t)(ct->proto.tcp.seen[return_dir].td_maxend - sync->return_max_end) < 0) {
+ 			ct->proto.tcp.seen[return_dir].td_maxend = sync->return_max_end;
+ 		}
++		if (sync->flow_rx_packet_count || sync->return_rx_packet_count ||
++		    sync->reason == NSS_IPV4_RULE_SYNC_REASON_FLUSH) {
++			ct->proto.tcp.seen[0].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[1].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[0].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++			ct->proto.tcp.seen[1].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++		}
+ 		spin_unlock_bh(&ct->lock);
+ 		break;
+ 	case IPPROTO_UDP:
+diff -ruN /srv/agent/work/ecm-sync-study/fix-p26/frontends/nss/ecm_nss_ipv6.c /srv/agent/work/ecm-sync-study/fix-p27/frontends/nss/ecm_nss_ipv6.c
+--- a/frontends/nss/ecm_nss_ipv6.c	2026-12-20 22:52:34.932457575 +0800
++++ b/frontends/nss/ecm_nss_ipv6.c	2026-12-20 23:16:54.938088654 +0800
+@@ -557,6 +557,13 @@
+ 		if ((int32_t)(ct->proto.tcp.seen[return_dir].td_maxend - sync->return_max_end) < 0) {
+ 			ct->proto.tcp.seen[return_dir].td_maxend = sync->return_max_end;
+ 		}
++		if (sync->flow_rx_packet_count || sync->return_rx_packet_count ||
++		    sync->reason == NSS_IPV6_RULE_SYNC_REASON_FLUSH) {
++			ct->proto.tcp.seen[0].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[1].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[0].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++			ct->proto.tcp.seen[1].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++		}
+ 		spin_unlock_bh(&ct->lock);
+ 		break;
+ 	case IPPROTO_UDP:
+diff -ruN /srv/agent/work/ecm-sync-study/fix-p26/frontends/nss/ecm_nss_ported_ipv4.c /srv/agent/work/ecm-sync-study/fix-p27/frontends/nss/ecm_nss_ported_ipv4.c
+--- a/frontends/nss/ecm_nss_ported_ipv4.c	2026-12-20 23:16:54.878088377 +0800
++++ b/frontends/nss/ecm_nss_ported_ipv4.c	2026-12-20 23:16:54.938088654 +0800
+@@ -1409,6 +1409,22 @@
+ 	nss_tx_status = nss_ipv4_tx(ecm_nss_ipv4_nss_ipv4_mgr, nim);
+ 	if (nss_tx_status == NSS_TX_SUCCESS) {
+ 		/*
++		 * On IPQ807x HPPE/NSS offload, data packets bypass Linux conntrack
++		 * (and NSS cores), so td_end/td_maxend/td_maxack do not advance.
++		 * Mirror upstream nf_flow_table flow_offload_fixup_tcp(): mark this
++		 * offloaded flow BE_LIBERAL and clear stale MAXACK_SET so post-offload
++		 * FIN/ACK/RST transitions cleanly while keeping global sysctls strict.
++		 */
++		if (ct && protocol == IPPROTO_TCP) {
++			spin_lock_bh(&ct->lock);
++			ct->proto.tcp.seen[0].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[1].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[0].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++			ct->proto.tcp.seen[1].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++			spin_unlock_bh(&ct->lock);
++		}
++
++		/*
+ 		 * Reset the driver_fail count - transmission was okay here.
+ 		 */
+ 		spin_lock_bh(&feci->lock);
+diff -ruN /srv/agent/work/ecm-sync-study/fix-p26/frontends/nss/ecm_nss_ported_ipv6.c /srv/agent/work/ecm-sync-study/fix-p27/frontends/nss/ecm_nss_ported_ipv6.c
+--- a/frontends/nss/ecm_nss_ported_ipv6.c	2026-12-20 23:16:54.878088377 +0800
++++ b/frontends/nss/ecm_nss_ported_ipv6.c	2026-12-20 23:16:54.938088654 +0800
+@@ -1307,6 +1307,22 @@
+ 	nss_tx_status = nss_ipv6_tx(ecm_nss_ipv6_nss_ipv6_mgr, nim);
+ 	if (nss_tx_status == NSS_TX_SUCCESS) {
+ 		/*
++		 * On IPQ807x HPPE/NSS offload, data packets bypass Linux conntrack
++		 * (and NSS cores), so td_end/td_maxend/td_maxack do not advance.
++		 * Mirror upstream nf_flow_table flow_offload_fixup_tcp(): mark this
++		 * offloaded flow BE_LIBERAL and clear stale MAXACK_SET so post-offload
++		 * FIN/ACK/RST transitions cleanly while keeping global sysctls strict.
++		 */
++		if (ct && protocol == IPPROTO_TCP) {
++			spin_lock_bh(&ct->lock);
++			ct->proto.tcp.seen[0].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[1].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
++			ct->proto.tcp.seen[0].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++			ct->proto.tcp.seen[1].flags &= ~IP_CT_TCP_FLAG_MAXACK_SET;
++			spin_unlock_bh(&ct->lock);
++		}
++
++		/*
+ 		 * Reset the driver_fail count - transmission was okay here.
+ 		 */
+ 		spin_lock_bh(&feci->lock);
