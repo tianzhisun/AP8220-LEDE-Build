@@ -54,6 +54,8 @@ excluded = {
     'coremark',
     'tailscale', 'luci-app-openvpn', 'luci-app-ddns', 'ddns-scripts',
     'luci-app-nlbwmon', 'nlbwmon', 'luci-app-wol', 'etherwake', 'wol',
+    'luci-app-upnp', 'luci-i18n-upnp-zh-cn', 'miniupnpd-nftables', 'miniupnpd-iptables',
+    'luci-app-arpbind', 'luci-i18n-arpbind-zh-cn',
     'openvpn-mbedtls', 'openvpn-wolfssl',
     'luci-app-vsftpd', 'vsftpd', 'luci-app-autoreboot',
     'luci-app-ssr-plus', 'xray-core', 'nping', 'libstdcpp6',

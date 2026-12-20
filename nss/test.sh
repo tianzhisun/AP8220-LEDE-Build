@@ -54,4 +54,41 @@ test ! -d "$tmp/sys/module/ecm"
 flow=0 engine=auto expected=0
 reload
 test -d "$tmp/sys/module/ecm"
-echo 'Verified ECM migration, module selection, disable, conflict guard and re-enable'
+
+# Verify patched qca-nss-ecm.defaults under both fw4 (cleanup only) and non-fw4 (legacy include).
+defaults_src=package/qca/qca-nss-ecm/files/qca-nss-ecm.defaults
+sh -n "$defaults_src"
+mkdir -p "$tmp/sbin" "$tmp/bin"
+cat > "$tmp/bin/uci" <<'EOF'
+#!/bin/sh
+cat >> "$UCI_LOG"
+EOF
+chmod +x "$tmp/bin/uci"
+
+# Case 1: fw4 present -> only deletes stale firewall.qcanssecm and commits, no family/reload.
+touch "$tmp/sbin/fw4"
+sed "s|/sbin/fw4|$tmp/sbin/fw4|g" "$defaults_src" > "$tmp/ecm.defaults"
+: > "$tmp/uci-fw4.log"
+PATH="$tmp/bin:$PATH" UCI_LOG="$tmp/uci-fw4.log" sh "$tmp/ecm.defaults"
+grep -Fq 'delete firewall.qcanssecm' "$tmp/uci-fw4.log"
+grep -Fq 'commit firewall' "$tmp/uci-fw4.log"
+if grep -Eq 'family=|reload=|set firewall\.qcanssecm' "$tmp/uci-fw4.log"; then
+  echo "FAIL: qca-nss-ecm.defaults must not register legacy fw3 include under fw4" >&2
+  exit 1
+fi
+
+# Case 2: fw4 absent -> retains legacy fw3 registration.
+rm -f "$tmp/sbin/fw4"
+: > "$tmp/uci-fw3.log"
+PATH="$tmp/bin:$PATH" UCI_LOG="$tmp/uci-fw3.log" sh "$tmp/ecm.defaults"
+grep -Fq 'set firewall.qcanssecm=include' "$tmp/uci-fw3.log"
+
+# Verify qca-nss-drv.sysctl has no active obsolete sysctl keys.
+drv_sysctl=package/qca/qca-nss-drv/files/qca-nss-drv.sysctl
+test -f "$drv_sysctl"
+if grep -Eq '^[[:space:]]*[^#[:space:]]' "$drv_sysctl"; then
+  echo "FAIL: qca-nss-drv.sysctl still contains active entries" >&2
+  exit 1
+fi
+
+echo 'Verified ECM migration, fw4 defaults guard, NSS sysctl cleanup, module selection, disable, conflict guard and re-enable'

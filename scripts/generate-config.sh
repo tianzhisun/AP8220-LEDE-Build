@@ -74,7 +74,7 @@ grep -q '^CONFIG_IMAGEOPT=y$' .config
 grep -q '^CONFIG_VERSION_REPO=""$' .config
 
 for pkg in \
-  luci-app-openclash luci-app-vlmcsd luci-app-upnp luci-app-cpufreq \
+  luci-app-openclash luci-app-vlmcsd luci-app-cpufreq \
   tailscale-official luci-app-tailscale-community rpcd-mod-ucode \
   openvpn-openssl luci-proto-openvpn kmod-tun \
   firewall4 dnsmasq-full dnsmasq_full_nftset kmod-nft-tproxy kmod-inet-diag luci-compat \

@@ -64,4 +64,76 @@ if grep -Eq '^[[:space:]]*[^#[:space:]]' "$OPENWRT_DIR/package/base-files/files/
   exit 1
 fi
 
-echo "Prepared AP8220 APK repository policy and CoreMark cleanup scripts."
+# 4. OpenClash dashboard policy: drop bundled metacubexd UI and default to zashboard.
+OC_DIR="$OPENWRT_DIR/package/custom/luci-app-openclash"
+OC_UI_DIR="$OC_DIR/root/usr/share/openclash/ui"
+OC_CFG="$OC_DIR/root/etc/config/openclash"
+OC_YML_CHANGE="$OC_DIR/root/usr/share/openclash/yml_change.sh"
+
+test -s "$OC_UI_DIR/zashboard/index.html" || { echo "ERROR: OpenClash zashboard UI missing: $OC_UI_DIR/zashboard/index.html" >&2; exit 1; }
+test -f "$OC_CFG" || { echo "ERROR: OpenClash default config missing: $OC_CFG" >&2; exit 1; }
+test -f "$OC_YML_CHANGE" || { echo "ERROR: OpenClash yml_change.sh missing: $OC_YML_CHANGE" >&2; exit 1; }
+
+rm -rf "$OC_UI_DIR/metacubexd"
+test ! -e "$OC_UI_DIR/metacubexd"
+
+OC_CFG="$OC_CFG" OC_YML_CHANGE="$OC_YML_CHANGE" python3 - <<'PY'
+from pathlib import Path
+import os
+
+def replace_exact(path: Path, old: str, new: str, label: str) -> None:
+    text = path.read_text()
+    oc, nc = text.count(old), text.count(new)
+    if oc == 1 and nc == 0:
+        path.write_text(text.replace(old, new, 1))
+        print(f"Patched {label} in {path}.")
+    elif oc == 0 and nc == 1:
+        print(f"{label} already patched in {path} (idempotent).")
+    else:
+        raise SystemExit(f"ERROR: Unexpected {label} state in {path}: old={oc}, new={nc}")
+
+replace_exact(
+    Path(os.environ["OC_CFG"]),
+    "\toption default_dashboard 'metacubexd'\n",
+    "\toption default_dashboard 'zashboard'\n",
+    "OpenClash default_dashboard UCI",
+)
+replace_exact(
+    Path(os.environ["OC_YML_CHANGE"]),
+    'default_dashboard=$(uci_get_config "default_dashboard" || echo "metacubexd")',
+    'default_dashboard=$(uci_get_config "default_dashboard" || echo "zashboard")',
+    "OpenClash yml_change.sh default_dashboard fallback",
+)
+PY
+sh -n "$OC_YML_CHANGE"
+
+# 5. Firewall4 TCP congestion control policy: default tcpcca to bbr (matching kmod-tcp-bbr).
+FW4_TCPCCA_PATCH="$OPENWRT_DIR/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
+test -f "$FW4_TCPCCA_PATCH" || { echo "ERROR: firewall4 tcpcca patch missing: $FW4_TCPCCA_PATCH" >&2; exit 1; }
+
+FW4_TCPCCA_PATCH="$FW4_TCPCCA_PATCH" python3 - <<'PY'
+from pathlib import Path
+import os
+
+path = Path(os.environ["FW4_TCPCCA_PATCH"])
+text = path.read_text()
+
+pairs = [
+    ("+\toption tcpcca\t\tcubic\n", "+\toption tcpcca\t\tbbr\n"),
+    ('+\tconfig_get tcpcca "$1" tcpcca cubic\n', '+\tconfig_get tcpcca "$1" tcpcca bbr\n'),
+    ('+\t\t\ttcpcca: [ "string", "cubic" ],\n', '+\t\t\ttcpcca: [ "string", "bbr" ],\n'),
+]
+
+counts = [(text.count(old), text.count(new)) for old, new in pairs]
+if all(oc == 1 and nc == 0 for oc, nc in counts):
+    for old, new in pairs:
+        text = text.replace(old, new, 1)
+    path.write_text(text)
+    print(f"Patched {path} to default firewall4 tcpcca to bbr.")
+elif all(oc == 0 and nc == 1 for oc, nc in counts):
+    print(f"{path} already defaults firewall4 tcpcca to bbr (idempotent).")
+else:
+    raise SystemExit(f"ERROR: Unexpected firewall4 tcpcca patch state in {path}: {counts}")
+PY
+
+echo "Prepared AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, firewall4 BBR default)."

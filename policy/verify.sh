@@ -39,13 +39,25 @@ if [[ -n "$SYSUPGRADE" ]]; then
     exit 1
   fi
 
-  # 2. Extract APK, uci-defaults, crontabs, and rpcd luci files for content checks.
+  # 1b. OpenClash metacubexd UI must be absent from rootfs.
+  if grep -Eq '^squashfs-root/usr/share/openclash/ui/metacubexd(/|$)' "$TMP/rootfs.files"; then
+    echo "ERROR: Forbidden OpenClash metacubexd UI found in rootfs" >&2
+    exit 1
+  fi
+
+  # 2. Extract APK, uci-defaults, crontabs, rpcd luci, OpenClash dashboard & firewall4 files.
   EXTRACT_PATHS=(
     etc/apk
     usr/bin/apk
     etc/uci-defaults/99-ap8220-apk-feeds
     etc/uci-defaults/99-ap8220-coremark-cleanup
     usr/share/rpcd/ucode/luci
+    usr/share/openclash/ui/zashboard/index.html
+    etc/config/openclash
+    usr/share/openclash/yml_change.sh
+    etc/config/firewall
+    etc/init.d/firewall
+    usr/share/ucode/fw4.uc
   )
   if grep -Eq '^squashfs-root/etc/crontabs(/|$)' "$TMP/rootfs.files"; then
     EXTRACT_PATHS+=(etc/crontabs)
@@ -68,6 +80,10 @@ else
   done
   if find "$CHECK_DIR" -iname '*coremark*' ! -path "$CHECK_DIR/etc/uci-defaults/99-ap8220-coremark-cleanup" | grep -q .; then
     echo "ERROR: Unexpected CoreMark file found in rootfs" >&2
+    exit 1
+  fi
+  if [ -e "$CHECK_DIR/usr/share/openclash/ui/metacubexd" ]; then
+    echo "ERROR: Forbidden OpenClash metacubexd UI found in rootfs" >&2
     exit 1
   fi
 fi
@@ -111,4 +127,29 @@ fi
 # 6. Verify LuCI status RPC handles missing /etc/bench.log safely.
 grep -Fq "readfile('/etc/bench.log') || ''" usr/share/rpcd/ucode/luci
 
-echo "Verified APK repository policy (${#KEYS[@]} keys kept, 0 active public feeds) and complete CoreMark removal."
+# 7. Verify OpenClash bundles zashboard only and defaults to zashboard.
+test -s usr/share/openclash/ui/zashboard/index.html
+test ! -e usr/share/openclash/ui/metacubexd
+grep -Eq "option[[:space:]]+default_dashboard[[:space:]]+'zashboard'" etc/config/openclash
+if grep -Eq "option[[:space:]]+default_dashboard[[:space:]]+'metacubexd'" etc/config/openclash; then
+  echo "ERROR: OpenClash default config still points to metacubexd" >&2
+  exit 1
+fi
+sh -n usr/share/openclash/yml_change.sh
+grep -Fq 'default_dashboard=$(uci_get_config "default_dashboard" || echo "zashboard")' usr/share/openclash/yml_change.sh
+if grep -Fq 'default_dashboard=$(uci_get_config "default_dashboard" || echo "metacubexd")' usr/share/openclash/yml_change.sh; then
+  echo "ERROR: OpenClash yml_change.sh fallback still points to metacubexd" >&2
+  exit 1
+fi
+
+# 8. Verify firewall4 defaults tcpcca to bbr across config, init script, and fw4 schema.
+grep -Eq '^[[:space:]]*option[[:space:]]+tcpcca[[:space:]]+bbr[[:space:]]*$' etc/config/firewall
+if grep -Eq '^[[:space:]]*option[[:space:]]+tcpcca[[:space:]]+cubic[[:space:]]*$' etc/config/firewall; then
+  echo "ERROR: etc/config/firewall still defaults tcpcca to cubic" >&2
+  exit 1
+fi
+sh -n etc/init.d/firewall
+grep -Fq 'config_get tcpcca "$1" tcpcca bbr' etc/init.d/firewall
+grep -Fq 'tcpcca: [ "string", "bbr" ]' usr/share/ucode/fw4.uc
+
+echo "Verified APK policy (${#KEYS[@]} keys, 0 active feeds), CoreMark removal, OpenClash Zashboard-only, and firewall4 BBR default."

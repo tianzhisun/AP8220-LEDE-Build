@@ -110,15 +110,16 @@ $TITLE_PREFIX
 
 Source repository: $SOURCE_REPO
 Source commit: $SOURCE_SHA
-OpenClash: $OC_VERSION ($OPENCLASH_SHA)
+OpenClash: $OC_VERSION ($OPENCLASH_SHA; bundled UI: Zashboard only, metacubexd removed)
 Tailscale: $TS_VERSION (official ARM64, stripped, admin console updates enabled)
 Tailscale archive SHA256: $TS_HASH (OpenWrt service files: $TAILSCALE_SHA)
 Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
 OpenVPN LuCI: luci-proto-openvpn ($OPENVPN_LUCI_SHA; openwrt/luci master), VPN > OpenVPN
 OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, DCO disabled at build time, CCD directory patch applied
 AP8220 QCA8081: 10 ms reset deassertion delay on both PHYs
+Firewall4 TCP congestion control default: bbr (matches kmod-tcp-bbr)
 WAN PPP IPv6 auto-derive switch: /lib/netifd/ppp6-up honors /etc/qwrt-v6.off (flag not bundled by default)
-NSS ECM Auto is the default. Older Auto configurations migrate with fw4 flow offloading off.
+NSS ECM Auto is the default. Older Auto configurations migrate with fw4 flow offloading off; legacy fw3 ECM firewall include and obsolete Linux 6.18 qca-nss-drv sysctl keys are cleaned at build time.
 Select Qualcomm NSS ECM acceleration in LuCI Firewall to enable it. None disables ECM.
 Input fingerprint: $INPUTS_SHA
 ${MODE_LINE:+$MODE_LINE
@@ -153,6 +154,9 @@ Explicitly excluded apps & stacks:
 - Wake on LAN / luci-app-wol
 - FTP server / luci-app-vsftpd / vsftpd
 - Scheduled reboot / luci-app-autoreboot
+- UPnP / luci-app-upnp / miniupnpd-nftables
+- ARP binding / luci-app-arpbind
+- OpenClash bundled metacubexd UI (Zashboard kept as default)
 - SSR-Plus / xray-core / nping / 3proxy / microsocks / dns2tcp / ipt2socks
 - USB storage & external block filesystems (automount / block-mount / e2fsprogs / f2fs / usb-storage)
 EOF

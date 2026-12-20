@@ -13,9 +13,16 @@ sh -n "$HERE/99-ap8220-apk-feeds" "$HERE/99-ap8220-coremark-cleanup"
 # ---------------------------------------------------------------------------
 # Part 1: policy/prepare.sh positive, idempotent, and negative anchor tests
 # ---------------------------------------------------------------------------
-MOCK_TREE="$TMP/openwrt-ok"
-mkdir -p "$MOCK_TREE/package/base-files"
-cat > "$MOCK_TREE/package/base-files/Makefile" <<'EOF'
+make_mock_tree() {
+  local tree="$1"
+  mkdir -p \
+    "$tree/package/base-files" \
+    "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/ui/zashboard" \
+    "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/ui/metacubexd" \
+    "$tree/package/custom/luci-app-openclash/root/etc/config" \
+    "$tree/package/network/config/firewall4/patches"
+
+  cat > "$tree/package/base-files/Makefile" <<'EOF'
 ifneq ($(CONFIG_USE_APK),)
 	mkdir -p $(1)/etc/apk/repositories.d
 	$(call FeedSourcesAppendAPK,$(1)/etc/apk/repositories.d/distfeeds.list)
@@ -24,6 +31,36 @@ ifneq ($(CONFIG_USE_APK),)
 	rm -f $(1)/etc/uci-defaults/13_fix-group-user
 endif
 EOF
+
+  printf '<html>zashboard</html>\n' > "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/ui/zashboard/index.html"
+  printf '<html>metacubexd</html>\n' > "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/ui/metacubexd/index.html"
+  cat > "$tree/package/custom/luci-app-openclash/root/etc/config/openclash" <<'EOF'
+config openclash 'config'
+	option default_dashboard 'metacubexd'
+EOF
+  cat > "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh" <<'EOF'
+#!/bin/sh
+default_dashboard=$(uci_get_config "default_dashboard" || echo "metacubexd")
+EOF
+
+  cat > "$tree/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch" <<'EOF'
+--- a/root/etc/config/firewall
++++ b/root/etc/config/firewall
+@@ -5,6 +5,7 @@
++	option tcpcca		cubic
+--- a/root/etc/init.d/firewall
++++ b/root/etc/init.d/firewall
+@@ -4,17 +4,34 @@
++	config_get tcpcca "$1" tcpcca cubic
+--- a/root/usr/share/ucode/fw4.uc
++++ b/root/usr/share/ucode/fw4.uc
+@@ -2038,6 +2038,7 @@
++			tcpcca: [ "string", "cubic" ],
+EOF
+}
+
+MOCK_TREE="$TMP/openwrt-ok"
+make_mock_tree "$MOCK_TREE"
 
 bash "$HERE/prepare.sh" "$MOCK_TREE"
 grep -Fq '# AP8220-managed distfeeds.list' "$MOCK_TREE/package/base-files/Makefile"
@@ -35,14 +72,29 @@ cmp "$HERE/distfeeds.list" "$MOCK_TREE/package/base-files/files/etc/apk/reposito
 test -x "$MOCK_TREE/package/base-files/files/etc/uci-defaults/99-ap8220-apk-feeds"
 test -x "$MOCK_TREE/package/base-files/files/etc/uci-defaults/99-ap8220-coremark-cleanup"
 
-# Idempotency: second run must succeed and keep Makefile identical.
+# Verify OpenClash dashboard & firewall4 BBR changes.
+test ! -e "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/ui/metacubexd"
+test -s "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/ui/zashboard/index.html"
+grep -Fq "option default_dashboard 'zashboard'" "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/config/openclash"
+grep -Fq 'echo "zashboard"' "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh"
+grep -Fq '+	option tcpcca		bbr' "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
+grep -Fq '+	config_get tcpcca "$1" tcpcca bbr' "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
+grep -Fq '+			tcpcca: [ "string", "bbr" ],' "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
+
+# Idempotency: second run must succeed and keep all patched files identical.
 cp "$MOCK_TREE/package/base-files/Makefile" "$TMP/Makefile.after1"
+cp "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/config/openclash" "$TMP/oc.cfg.after1"
+cp "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh" "$TMP/oc.yml.after1"
+cp "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch" "$TMP/fw4.patch.after1"
 bash "$HERE/prepare.sh" "$MOCK_TREE"
 cmp "$TMP/Makefile.after1" "$MOCK_TREE/package/base-files/Makefile"
+cmp "$TMP/oc.cfg.after1" "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/config/openclash"
+cmp "$TMP/oc.yml.after1" "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh"
+cmp "$TMP/fw4.patch.after1" "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
 
-# Negative 1: missing anchor must fail.
+# Negative 1: missing base-files anchor must fail.
 MOCK_MISSING="$TMP/openwrt-missing"
-mkdir -p "$MOCK_MISSING/package/base-files"
+make_mock_tree "$MOCK_MISSING"
 printf 'ifneq ($(CONFIG_USE_APK),)\n\techo changed\nendif\n' > "$MOCK_MISSING/package/base-files/Makefile"
 if bash "$HERE/prepare.sh" "$MOCK_MISSING" >/dev/null 2>&1; then
   echo "FAIL: prepare.sh should fail on missing anchor" >&2
@@ -51,7 +103,7 @@ fi
 
 # Negative 2: duplicate anchor must fail.
 MOCK_DUP="$TMP/openwrt-dup"
-mkdir -p "$MOCK_DUP/package/base-files"
+make_mock_tree "$MOCK_DUP"
 cat > "$MOCK_DUP/package/base-files/Makefile" <<'EOF'
 	mkdir -p $(1)/etc/apk/repositories.d
 	$(call FeedSourcesAppendAPK,$(1)/etc/apk/repositories.d/distfeeds.list)
@@ -65,13 +117,31 @@ if bash "$HERE/prepare.sh" "$MOCK_DUP" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Negative 3: partial patch (marker present without expected install line) must fail.
+# Negative 3: partial base-files patch must fail.
 MOCK_PARTIAL="$TMP/openwrt-partial"
-mkdir -p "$MOCK_PARTIAL/package/base-files"
+make_mock_tree "$MOCK_PARTIAL"
 printf '\t# AP8220-managed distfeeds.list\n\t$(call FeedSourcesAppendAPK,$(1)/etc/apk/repositories.d/distfeeds.list)\n' \
   > "$MOCK_PARTIAL/package/base-files/Makefile"
 if bash "$HERE/prepare.sh" "$MOCK_PARTIAL" >/dev/null 2>&1; then
   echo "FAIL: prepare.sh should fail on partial patch" >&2
+  exit 1
+fi
+
+# Negative 4: missing zashboard UI must fail (refuse to strip last dashboard).
+MOCK_NO_ZB="$TMP/openwrt-no-zashboard"
+make_mock_tree "$MOCK_NO_ZB"
+rm -rf "$MOCK_NO_ZB/package/custom/luci-app-openclash/root/usr/share/openclash/ui/zashboard"
+if bash "$HERE/prepare.sh" "$MOCK_NO_ZB" >/dev/null 2>&1; then
+  echo "FAIL: prepare.sh should fail when zashboard UI is missing" >&2
+  exit 1
+fi
+
+# Negative 5: drifted firewall4 tcpcca patch must fail.
+MOCK_BAD_FW4="$TMP/openwrt-bad-fw4"
+make_mock_tree "$MOCK_BAD_FW4"
+printf 'drifted patch\n' > "$MOCK_BAD_FW4/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
+if bash "$HERE/prepare.sh" "$MOCK_BAD_FW4" >/dev/null 2>&1; then
+  echo "FAIL: prepare.sh should fail on drifted firewall4 tcpcca patch" >&2
   exit 1
 fi
 
@@ -208,7 +278,9 @@ grep -Fq 'crontabs/root: skipped-coremark-present' "$R_CRON_KEEP/log"
 # ---------------------------------------------------------------------------
 V_OK="$TMP/verify-ok"
 mkdir -p "$V_OK/etc/apk/repositories.d" "$V_OK/etc/apk/keys" \
-         "$V_OK/etc/uci-defaults" "$V_OK/usr/bin" "$V_OK/usr/share/rpcd/ucode"
+         "$V_OK/etc/uci-defaults" "$V_OK/usr/bin" "$V_OK/usr/share/rpcd/ucode" \
+         "$V_OK/usr/share/openclash/ui/zashboard" "$V_OK/etc/config" \
+         "$V_OK/etc/init.d" "$V_OK/usr/share/ucode"
 install -m 0755 /bin/true "$V_OK/usr/bin/apk"
 printf 'key\n' > "$V_OK/etc/apk/keys/openwrt-25.12.pem"
 cp "$HERE/distfeeds.list" "$V_OK/etc/apk/repositories.d/distfeeds.list"
@@ -216,6 +288,12 @@ printf '# customfeeds\n' > "$V_OK/etc/apk/repositories.d/customfeeds.list"
 install -m 0755 "$HERE/99-ap8220-apk-feeds" "$V_OK/etc/uci-defaults/99-ap8220-apk-feeds"
 install -m 0755 "$HERE/99-ap8220-coremark-cleanup" "$V_OK/etc/uci-defaults/99-ap8220-coremark-cleanup"
 printf "return { cpubench: readfile('/etc/bench.log') || '' };\n" > "$V_OK/usr/share/rpcd/ucode/luci"
+printf '<html>zashboard</html>\n' > "$V_OK/usr/share/openclash/ui/zashboard/index.html"
+printf "\toption default_dashboard 'zashboard'\n" > "$V_OK/etc/config/openclash"
+printf '#!/bin/sh\ndefault_dashboard=$(uci_get_config "default_dashboard" || echo "zashboard")\n' > "$V_OK/usr/share/openclash/yml_change.sh"
+printf "config defaults\n\toption tcpcca\t\tbbr\n" > "$V_OK/etc/config/firewall"
+printf '#!/bin/sh\nconfig_get tcpcca "$1" tcpcca bbr\n' > "$V_OK/etc/init.d/firewall"
+printf 'tcpcca: [ "string", "bbr" ],\n' > "$V_OK/usr/share/ucode/fw4.uc"
 
 bash "$HERE/verify.sh" --rootfs-dir "$V_OK"
 
@@ -248,4 +326,23 @@ if bash "$HERE/verify.sh" --rootfs-dir "$V_BAD_KEYS" >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "All AP8220 policy (APK feeds + CoreMark cleanup) offline tests PASSED."
+# Negative: bundled metacubexd UI must fail.
+V_BAD_UI="$TMP/verify-bad-ui"
+cp -a "$V_OK" "$V_BAD_UI"
+mkdir -p "$V_BAD_UI/usr/share/openclash/ui/metacubexd"
+touch "$V_BAD_UI/usr/share/openclash/ui/metacubexd/index.html"
+if bash "$HERE/verify.sh" --rootfs-dir "$V_BAD_UI" >/dev/null 2>&1; then
+  echo "FAIL: verify.sh should fail when metacubexd UI is present" >&2
+  exit 1
+fi
+
+# Negative: firewall default tcpcca=cubic must fail.
+V_BAD_CCA="$TMP/verify-bad-cca"
+cp -a "$V_OK" "$V_BAD_CCA"
+printf "config defaults\n\toption tcpcca\t\tcubic\n" > "$V_BAD_CCA/etc/config/firewall"
+if bash "$HERE/verify.sh" --rootfs-dir "$V_BAD_CCA" >/dev/null 2>&1; then
+  echo "FAIL: verify.sh should fail when firewall tcpcca defaults to cubic" >&2
+  exit 1
+fi
+
+echo "All AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, firewall4 BBR) offline tests PASSED."

@@ -256,6 +256,7 @@ jobs:
           PREV_RAM97_SHA=""
           PREV_NSS_SHA=""
           PREV_POLICY_SHA=""
+          PREV_OPENCLASH_SHA=""
           PREV_OPENVPN_SHA=""
           PREV_OVPN_LOCAL_SHA=""
           PREV_TS_HASH=""
@@ -274,6 +275,8 @@ jobs:
           NEED_KERNEL_CLEAN=false
           NEED_NSS_CLEAN=false
           NEED_BASE_FILES_CLEAN=false
+          NEED_POLICY_PKGS_CLEAN=false
+          NEED_OPENCLASH_CLEAN=false
           NEED_OVPN_CLEAN=false
           NEED_TS_CLEAN=false
           NEED_PPP_CLEAN=false
@@ -294,6 +297,11 @@ jobs:
             fi
             if [[ "$PREV_NSS_SHA" != "$NSS_SHA" || "$PREV_RAM97_SHA" != "$RAM97_SHA" ]]; then
               NEED_NSS_CLEAN=true
+              NEED_ROOTFS_CLEAN=true
+            fi
+            if [[ "$PREV_OPENCLASH_SHA" != "$OPENCLASH_SHA" ]]; then
+              NEED_OPENCLASH_CLEAN=true
+              NEED_ROOTFS_CLEAN=true
             fi
             if [[ "$PREV_OPENVPN_SHA" != "$OPENVPN_SHA" || "$PREV_OVPN_LOCAL_SHA" != "$OVPN_LOCAL_SHA" ]]; then
               NEED_OVPN_CLEAN=true
@@ -304,6 +312,10 @@ jobs:
             if [[ "$PREV_POLICY_SHA" != "$POLICY_SHA" || "$PREV_CONFIGS_SHA" != "$CONFIGS_SHA" ]]; then
               NEED_BASE_FILES_CLEAN=true
               NEED_ROOTFS_CLEAN=true
+            fi
+            if [[ "$PREV_POLICY_SHA" != "$POLICY_SHA" ]]; then
+              NEED_POLICY_PKGS_CLEAN=true
+              NEED_OPENCLASH_CLEAN=true
             fi
             if [[ "$PREV_SCRIPTS_SHA" != "$SCRIPTS_SHA" ]]; then
               NEED_ROOTFS_CLEAN=true
@@ -331,6 +343,8 @@ jobs:
             echo "need_kernel_clean=$NEED_KERNEL_CLEAN"
             echo "need_nss_clean=$NEED_NSS_CLEAN"
             echo "need_base_files_clean=$NEED_BASE_FILES_CLEAN"
+            echo "need_policy_pkgs_clean=$NEED_POLICY_PKGS_CLEAN"
+            echo "need_openclash_clean=$NEED_OPENCLASH_CLEAN"
             echo "need_ovpn_clean=$NEED_OVPN_CLEAN"
             echo "need_ts_clean=$NEED_TS_CLEAN"
             echo "need_ppp_clean=$NEED_PPP_CLEAN"
@@ -361,12 +375,24 @@ jobs:
             make target/linux/clean
           fi
           if [[ "${{ steps.tree.outputs.need_nss_clean }}" == "true" ]]; then
-            echo "NSS/RAM97 changed -> cleaning NSS build objects..."
+            echo "NSS/RAM97 changed -> cleaning NSS build objects and APKs..."
             rm -rf build_dir/target-*/linux-qualcommax_ipq807x/qca-nss-* build_dir/target-*/linux-qualcommax_ipq807x/qca-ssdk-*
+            rm -f bin/packages/*/base/kmod-qca-nss-*.apk
           fi
           if [[ "${{ steps.tree.outputs.need_base_files_clean }}" == "true" ]]; then
-            echo "Policy changed -> cleaning base-files package..."
+            echo "Policy/configs changed -> cleaning base-files package..."
             make package/base-files/clean || true
+            rm -f bin/packages/*/base/base-files-*.apk
+          fi
+          if [[ "${{ steps.tree.outputs.need_policy_pkgs_clean }}" == "true" ]]; then
+            echo "Policy changed -> cleaning firewall4 package..."
+            make package/network/config/firewall4/clean || true
+            rm -f bin/packages/*/base/firewall4-*.apk
+          fi
+          if [[ "${{ steps.tree.outputs.need_openclash_clean }}" == "true" ]]; then
+            echo "OpenClash/policy changed -> cleaning luci-app-openclash package..."
+            make package/custom/luci-app-openclash/clean || true
+            rm -f bin/packages/*/base/luci-app-openclash-*.apk
           fi
           if [[ "${{ steps.tree.outputs.need_ovpn_clean }}" == "true" ]]; then
             echo "OpenVPN changed -> cleaning openvpn packages..."
@@ -474,6 +500,7 @@ jobs:
           PREV_RAM97_SHA="$RAM97_SHA"
           PREV_NSS_SHA="$NSS_SHA"
           PREV_POLICY_SHA="$POLICY_SHA"
+          PREV_OPENCLASH_SHA="$OPENCLASH_SHA"
           PREV_OPENVPN_SHA="$OPENVPN_SHA"
           PREV_OVPN_LOCAL_SHA="$OVPN_LOCAL_SHA"
           PREV_TS_HASH="$TS_HASH"

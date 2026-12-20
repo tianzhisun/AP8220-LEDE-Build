@@ -8,7 +8,8 @@ tar -xOf "$1" sysupgrade-aliyun_ap8220/root > "$tmp/root.squashfs"
 unsquashfs -no-progress -d "$tmp/root" "$tmp/root.squashfs" \
   etc/init.d/qca-nss-ecm etc/init.d/ucitrack etc/config/ecm \
   etc/rc.d/S19qca-nss-ecm etc/rc.d/S80ucitrack \
-  etc/uci-defaults/zzzz-ap8220-nss usr/share/ucitrack/qca-nss-ecm.json \
+  etc/uci-defaults/zzzz-ap8220-nss etc/uci-defaults/99-qca-nss-ecm \
+  etc/sysctl.d/qca-nss-drv.conf usr/share/ucitrack/qca-nss-ecm.json \
   usr/libexec/luci-firewall-status usr/share/rpcd/acl.d/luci-app-firewall.json \
   www/luci-static/resources/openvpnclients.js www/luci-static/resources/view/vpn/openvpn.js \
   usr/share/rpcd/ucode/luci.openvpn.clients.uc usr/share/rpcd/acl.d/luci-openvpn-clients.json \
@@ -18,6 +19,16 @@ unsquashfs -no-progress -d "$tmp/root" "$tmp/root.squashfs" \
   www/luci-static/resources/view/firewall/zones.js
 cd "$tmp/root"
 cmp "$here/defaults" etc/uci-defaults/zzzz-ap8220-nss
+test -f etc/uci-defaults/99-qca-nss-ecm
+sh -n etc/uci-defaults/99-qca-nss-ecm
+grep -Fq '# AP8220 fw4 guard:' etc/uci-defaults/99-qca-nss-ecm
+grep -Fq 'if [ -r /sbin/fw4 ]; then' etc/uci-defaults/99-qca-nss-ecm
+grep -Fq 'delete firewall.qcanssecm' etc/uci-defaults/99-qca-nss-ecm
+test -f etc/sysctl.d/qca-nss-drv.conf
+if grep -Eq '^[[:space:]]*[^#[:space:]]' etc/sysctl.d/qca-nss-drv.conf; then
+  echo 'ERROR: etc/sysctl.d/qca-nss-drv.conf still contains active obsolete sysctl keys' >&2
+  exit 1
+fi
 test -x etc/rc.d/S19qca-nss-ecm
 test -x etc/rc.d/S80ucitrack
 test -x usr/libexec/luci-firewall-status
