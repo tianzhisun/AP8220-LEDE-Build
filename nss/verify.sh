@@ -21,7 +21,6 @@ cd "$tmp/root"
 cmp "$here/defaults" etc/uci-defaults/zzzz-ap8220-nss
 test -f etc/uci-defaults/99-qca-nss-ecm
 sh -n etc/uci-defaults/99-qca-nss-ecm
-grep -Fq '# AP8220 fw4 guard:' etc/uci-defaults/99-qca-nss-ecm
 grep -Fq 'if [ -r /sbin/fw4 ]; then' etc/uci-defaults/99-qca-nss-ecm
 grep -Fq 'delete firewall.qcanssecm' etc/uci-defaults/99-qca-nss-ecm
 test -f etc/sysctl.d/qca-nss-drv.conf

@@ -15,74 +15,44 @@ for token in 'rmmod ecm || return 1' 'reload()' 'Firewall flow offloading active
         exit 1
     fi
 done
-# Patch both source trees before the feed application is compiled.
+
+# Verify upstream PR #14373 (Linux 6.18 tcp_no_window_check, NSS TCP conntrack
+# fixup, fw4 defaults guard, and UCI accel_delay_pkts support).
+if grep -Fq 'tcp_no_window_check = 0' "$ecm/patches/0024-nss-ecm-add-kernel-6.18-support.patch"; then
+    echo "Upstream ECM 6.18 patch still hardcodes tcp_no_window_check=0 (LEDE #14373)" >&2
+    exit 1
+fi
+p26="$ecm/patches/0026-nss-ecm-fixup-conntrack-tcp-on-nss-offload.patch"
+if ! test -s "$p26" || ! grep -Fq 'ecm_nss_ported_ipv4_conntrack_tcp_fixup' "$p26"; then
+    echo "Missing upstream ECM TCP conntrack fixup patch (LEDE #14373)" >&2
+    exit 1
+fi
+if ! grep -Fq 'set_accel_delay' "$init" ||
+   ! grep -Fq "option accel_delay_pkts '24'" "$ecm/files/qca-nss-ecm.uci"; then
+    echo "Missing upstream ECM UCI accel_delay_pkts support (LEDE #14373)" >&2
+    exit 1
+fi
+ECM_DEFAULTS="$ecm/files/qca-nss-ecm.defaults"
+if ! test -f "$ECM_DEFAULTS" ||
+   ! grep -Fq 'if [ -r /sbin/fw4 ]; then' "$ECM_DEFAULTS" ||
+   ! grep -Fq 'delete firewall.qcanssecm' "$ECM_DEFAULTS"; then
+    echo "Missing upstream ECM fw4 defaults guard (LEDE #14373)" >&2
+    exit 1
+fi
+sh -n "$ECM_DEFAULTS"
+
+# Patch LuCI firewall view/status for ECM accel_delay_pkts until coolsnowwolf/luci#439 merges.
 patch_file="$here/ecm-delay.patch"
 if patch --batch --forward --dry-run -F0 -p1 < "$patch_file" >/dev/null; then
     patch --batch --forward -F0 -p1 < "$patch_file"
 elif ! patch --batch --reverse --dry-run -F0 -p1 < "$patch_file" >/dev/null; then
-    echo 'Unexpected ECM or LuCI source, check ECM delay patch' >&2
+    echo 'Unexpected LuCI source, check ECM delay patch (coolsnowwolf/luci#439)' >&2
     exit 1
 fi
 sh -n feeds/luci/applications/luci-app-firewall/root/usr/libexec/luci-firewall-status
 install -Dm755 "$here/defaults" files/etc/uci-defaults/zzzz-ap8220-nss
 sh -n "$init"
 sh -n files/etc/uci-defaults/zzzz-ap8220-nss
-
-# Fix Linux 6.18 tcp_no_window_check lookup and fix up conntrack TCP flags on HPPE/NSS offload.
-install -Dm644 "$here/0026-nss-ecm-fix-6.18-tcp-no-window-check.patch" \
-    "$ecm/patches/0026-nss-ecm-fix-6.18-tcp-no-window-check.patch"
-install -Dm644 "$here/0027-nss-ecm-fixup-conntrack-tcp-on-nss-offload.patch" \
-    "$ecm/patches/0027-nss-ecm-fixup-conntrack-tcp-on-nss-offload.patch"
-
-# Patch qca-nss-ecm.defaults so fw4 builds drop legacy fw3 family/reload options
-# (qca-nss-ecm.firewall is a no-op under fw4) and clean up stale firewall.qcanssecm.
-ECM_DEFAULTS="$ecm/files/qca-nss-ecm.defaults"
-test -f "$ECM_DEFAULTS"
-ECM_DEFAULTS="$ECM_DEFAULTS" python3 - <<'PY'
-from pathlib import Path
-import os
-
-path = Path(os.environ["ECM_DEFAULTS"])
-text = path.read_text()
-marker = "# AP8220 fw4 guard:"
-anchor = (
-    "uci -q batch << EOF\n"
-    "\tdelete firewall.qcanssecm\n"
-    "\tset firewall.qcanssecm=include\n"
-    "\tset firewall.qcanssecm.type=script\n"
-    "\tset firewall.qcanssecm.path=/etc/firewall.d/qca-nss-ecm\n"
-    "\tset firewall.qcanssecm.family=any\n"
-    "\tset firewall.qcanssecm.reload=1\n"
-    "\tcommit firewall\n"
-    "EOF\n"
-)
-guard = (
-    "# AP8220 fw4 guard: qca-nss-ecm.firewall is a no-op under fw4, and legacy fw3\n"
-    "# family/reload options trigger fw4 check warnings; remove any stale include.\n"
-    "if [ -r /sbin/fw4 ]; then\n"
-    "\tuci -q batch << EOF\n"
-    "\tdelete firewall.qcanssecm\n"
-    "\tcommit firewall\n"
-    "EOF\n"
-    "\texit 0\n"
-    "fi\n\n"
-)
-
-anchor_count = text.count(anchor)
-guard_count = text.count(guard)
-marker_count = text.count(marker)
-
-if anchor_count == 1 and guard_count == 0 and marker_count == 0:
-    path.write_text(text.replace(anchor, guard + anchor, 1))
-    print(f"Patched {path} with AP8220 fw4 guard.")
-elif anchor_count == 1 and guard_count == 1 and marker_count == 1:
-    print(f"{path} already patched (idempotent).")
-else:
-    raise SystemExit(
-        f"ERROR: Unexpected {path} state: anchor={anchor_count}, guard={guard_count}, marker={marker_count}"
-    )
-PY
-sh -n "$ECM_DEFAULTS"
 
 # Clear obsolete dev.nss.ipv4cfg/ipv6cfg.ipv*_conn entries that are unknown keys on Linux 6.18.
 DRV_SYSCTL="package/qca/qca-nss-drv/files/qca-nss-drv.sysctl"
