@@ -179,7 +179,7 @@ jobs:
         run: |
           bash scripts/publish-release.sh \
             --tag "ap8220-lean-nowifi-v3-${SOURCE_SHORT}-${GITHUB_RUN_NUMBER}" \
-            --title "AP8220 Lean LEDE NoWiFi V3 ${SOURCE_SHORT}" \
+            --title "AP8220 Lean LEDE NoWiFi ${SOURCE_SHORT}" \
             --notes-file release-notes.md \
             --target "$GITHUB_SHA" \
             --assets-dir release-assets \
