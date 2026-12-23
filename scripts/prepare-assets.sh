@@ -48,6 +48,12 @@ test -s "$FACTORY"
 test -s "$SYSUPGRADE"
 test -s "$INITRAMFS"
 
+OPENWRT_VERSION="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["version_number"])' < "$TARGET_DIR/profiles.json")"
+KERNEL_VERSION="$(awk '$1 == "kernel" && $2 == "-" { split($3, version, /[~-]/); print version[1]; exit }' \
+  "$TARGET_DIR/openwrt-qualcommax-ipq807x-aliyun_ap8220.manifest")"
+: "${OPENWRT_VERSION:?OpenWrt version missing from profiles.json}"
+: "${KERNEL_VERSION:?Kernel version missing from AP8220 manifest}"
+
 rm -rf "$ASSETS_DIR"
 mkdir -p "$ASSETS_DIR"
 
@@ -107,6 +113,9 @@ fi
 
 cat > "$NOTES_FILE" <<EOF
 $TITLE_PREFIX
+
+- OpenWrt version: $OPENWRT_VERSION
+- Linux kernel: $KERNEL_VERSION
 
 Source repository: $SOURCE_REPO
 Source commit: $SOURCE_SHA
