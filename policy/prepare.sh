@@ -136,4 +136,12 @@ else:
     raise SystemExit(f"ERROR: Unexpected firewall4 tcpcca patch state in {path}: {counts}")
 PY
 
-echo "Prepared AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, firewall4 BBR default)."
+# Allow time for sysupgrade to compress OpenClash before handing off to procd.
+rpcd_config="$OPENWRT_DIR/package/system/rpcd/files/rpcd.config"
+if ! awk '$1 == "option" && $2 == "timeout" { n++; ok = ($3 == "30" || $3 == "120") && NF == 3 } END { exit !(n == 1 && ok) }' "$rpcd_config"; then
+  echo "ERROR: unexpected rpcd timeout default" >&2
+  exit 1
+fi
+sed -i -E 's/^([[:space:]]*option[[:space:]]+timeout[[:space:]]+)30[[:space:]]*$/\1120/' "$rpcd_config"
+
+echo "Prepared AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, rpcd 120s, firewall4 BBR default)."

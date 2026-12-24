@@ -15,6 +15,8 @@ sh -n "$HERE/99-ap8220-apk-feeds" "$HERE/99-ap8220-coremark-cleanup"
 # ---------------------------------------------------------------------------
 make_mock_tree() {
   local tree="$1"
+  mkdir -p "$tree/package/system/rpcd/files"
+  echo "option timeout 30" > "$tree/package/system/rpcd/files/rpcd.config"
   mkdir -p \
     "$tree/package/base-files" \
     "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/ui/zashboard" \
@@ -295,6 +297,7 @@ printf "config defaults\n\toption tcpcca\t\tbbr\n" > "$V_OK/etc/config/firewall"
 printf '#!/bin/sh\nconfig_get tcpcca "$1" tcpcca bbr\n' > "$V_OK/etc/init.d/firewall"
 printf 'tcpcca: [ "string", "bbr" ],\n' > "$V_OK/usr/share/ucode/fw4.uc"
 
+cp "$MOCK_TREE/package/system/rpcd/files/rpcd.config" "$V_OK/etc/config/rpcd"
 bash "$HERE/verify.sh" --rootfs-dir "$V_OK"
 
 # Negative: active URL in distfeeds.list must fail.
@@ -345,4 +348,10 @@ if bash "$HERE/verify.sh" --rootfs-dir "$V_BAD_CCA" >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "All AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, firewall4 BBR) offline tests PASSED."
+echo "option timeout 30" > "$V_OK/etc/config/rpcd"
+if bash "$HERE/verify.sh" --rootfs-dir "$V_OK" >/dev/null 2>&1; then
+  echo "FAIL: accepted short rpcd timeout" >&2
+  exit 1
+fi
+
+echo "All AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, rpcd 120s, firewall4 BBR) offline tests PASSED."

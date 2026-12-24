@@ -54,6 +54,7 @@ if [[ -n "$SYSUPGRADE" ]]; then
     usr/share/rpcd/ucode/luci
     usr/share/openclash/ui/zashboard/index.html
     etc/config/openclash
+    etc/config/rpcd
     usr/share/openclash/yml_change.sh
     etc/config/firewall
     etc/init.d/firewall
@@ -152,4 +153,9 @@ sh -n etc/init.d/firewall
 grep -Fq 'config_get tcpcca "$1" tcpcca bbr' etc/init.d/firewall
 grep -Fq 'tcpcca: [ "string", "bbr" ]' usr/share/ucode/fw4.uc
 
-echo "Verified APK policy (${#KEYS[@]} keys, 0 active feeds), CoreMark removal, OpenClash Zashboard-only, and firewall4 BBR default."
+if ! awk '$1 == "option" && $2 == "timeout" { n++; ok = ($3 == "120" && NF == 3) } END { exit !(n == 1 && ok) }' etc/config/rpcd; then
+  echo "ERROR: expected a single rpcd timeout of 120 seconds" >&2
+  exit 1
+fi
+
+echo "Verified APK policy (${#KEYS[@]} keys, 0 active feeds), CoreMark removal, OpenClash Zashboard-only, and rpcd 120s, firewall4 BBR default."
