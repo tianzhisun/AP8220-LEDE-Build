@@ -23,7 +23,7 @@
 
 | 工具包文件 | 用途 |
 | --- | --- |
-| `mibib-128MiB.bin` | 原文件 `mibib.bin`，65,536 字节。原装 128 MiB 和扩容 512 MiB 两台实机均可用 |
+| `mibib.bin` | 分区表，65,536 字节。原装 128 MiB 和扩容 512 MiB 两台实机均可用 |
 | `ap8220-uboot-web.bin` | 带网页恢复功能的引导程序，655,360 字节 |
 | `tftpd64.exe` | Windows x64 TFTP 服务端，可换用其他可信 TFTP 服务端 |
 | `ap8220-legacy-factory.ubi` | 旧版过渡镜像，供原有流程参考。正常安装优先选择项目对应版本的 factory |
@@ -32,6 +32,7 @@
 在下载目录中使用 PowerShell 核对每个待用文件，或在 Linux 下运行 `sha256sum -c --ignore-missing SHA256SUMS`。例如：
 
 ```powershell
+Get-FileHash .\mibib.bin -Algorithm SHA256
 Get-FileHash .\ap8220-uboot-web.bin -Algorithm SHA256
 Get-Content .\SHA256SUMS
 ```
@@ -44,14 +45,14 @@ Get-Content .\SHA256SUMS
 
 ## 2. 按需写入大分区表
 
-**已采用匹配布局的设备跳过本步。** 维护者确认，原装 128 MiB 测试机和扩容 512 MiB 生产机使用同一份 `mibib.bin`。工具包沿用下载名 `mibib-128MiB.bin`，文件名中的容量不代表 NAND 容量上限。
+**已采用匹配布局的设备跳过本步。** 维护者确认，原装 128 MiB 测试机和扩容 512 MiB 生产机使用同一份 `mibib.bin`。
 
 表中 `rootfs` 长度为 1024 个块，按每块 128 KiB 换算为 128 MiB。要确认扩容机上系统实际识别和可写的空间，启动后分别查看 `cat /proc/mtd`、`ubinfo -a`（如已安装）和 `df -h /overlay`。
 
 确认原机 SPI NOR 的 `0:MIBIB` 位于 `0x50000`、长度为 `0x10000`，并已核对其余引导和校准分区。先下载：
 
 ```text
-tftpboot mibib-128MiB.bin
+tftpboot mibib.bin
 ```
 
 确认收到 **65536** 字节、目标分区匹配后才执行：
@@ -101,3 +102,9 @@ reset
 - **TFTP 超时**。检查 `serverip`、所选网卡、TFTP 根目录和实际文件名，先解决传输问题。
 - **打不开网页**。检查电脑是否还在 `192.168.10.x` 网段，观察串口确认是否进入恢复模式。
 - **反复重启或看不到 UBI 卷**。保存完整启动日志，核对 NAND 参数、分区和镜像类型，避免反复擦写 MIBIB 或 APPSBL。公开日志前移除 MAC、序列号和个人配置。
+
+## 参考资料与实机记录
+
+- 串口接入、TFTP 传输和大分区写入步骤参考面条实验室的[《阿里云 AP8220 刷机教程》](https://miantiao.me/posts/aliyun-ap8220/)。原文后半段使用原厂引导，本指南第 3、4 步使用 Web U-Boot，请勿混用两套启动参数。
+- SPI NOR 中 MIBIB、APPSBLENV 和 APPSBL 的地址与长度可对照[数码罗记的 AP8220 分区表与刷机记录](https://godsun.pro/blog/ap8220-openwrt.html)。该文还涉及其他硬件改装，本指南的 NAND 上限仍为 512 MiB。
+- Web U-Boot 操作依据随工具提供的说明整理，尚未确认这部分说明的首发出处。Web U-Boot 可用性及两台设备共用同一份 `mibib.bin` 的记录来自项目维护者实测。
