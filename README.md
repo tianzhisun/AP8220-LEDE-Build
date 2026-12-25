@@ -4,6 +4,8 @@
 
 [下载固件](https://github.com/tianzhisun/AP8220-LEDE-Build/releases) · [查看构建记录](https://github.com/tianzhisun/AP8220-LEDE-Build/actions) · [反馈问题](https://github.com/tianzhisun/AP8220-LEDE-Build/issues)
 
+**[首次刷机与 Web U-Boot 工具](docs/AP8220-FLASH.md)** · 改过 ROM 的设备仅限 NAND 容量 512 MiB 及以下，超过 512 MiB 不适用。随包分区表仅供匹配的 128 MiB 设备使用。
+
 ## 先选版本
 
 **两个版本的镜像文件名相同。** 下载前请看 Release 标题，镜像和校验文件要来自同一次发布。建议分目录保存，避免互相覆盖。
