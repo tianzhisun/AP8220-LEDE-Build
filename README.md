@@ -4,7 +4,7 @@
 
 [下载固件](https://github.com/tianzhisun/AP8220-LEDE-Build/releases) · [查看构建记录](https://github.com/tianzhisun/AP8220-LEDE-Build/actions) · [反馈问题](https://github.com/tianzhisun/AP8220-LEDE-Build/issues)
 
-**[首次刷机与 Web U-Boot 工具](docs/AP8220-FLASH.md)** · 原装 128 MiB 测试机和扩容 512 MiB 生产机使用同一份 MIBIB 分区表。**NAND 超过 512 MiB 的设备不适用。**
+**[首次刷机指南与分区工具](docs/AP8220-FLASH.md)** · 原装 128 MiB 测试机和扩容 512 MiB 生产机使用同一份 MIBIB 分区表。**NAND 超过 512 MiB 的设备不适用。**
 
 ## 先选版本
 
