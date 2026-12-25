@@ -1,10 +1,12 @@
 # 阿里云 AP8220 · Lean LEDE 固件
 
-基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) 的社区构建，面向阿里云 AP8220（`qualcommax/ipq807x`，设备标识 `aliyun,ap8220`）。本仓库维护机型配置、补丁和 GitHub Actions 构建脚本。
+基于 [coolsnowwolf/lede](https://github.com/coolsnowwolf/lede) 的社区构建，面向阿里云 AP8220（`qualcommax/ipq807x`，设备标识 `aliyun,ap8220`）。本仓库以自用为主，公开机型配置、补丁和 GitHub Actions 构建脚本，供其他 AP8220 用户参考。
 
 [下载固件](https://github.com/tianzhisun/AP8220-LEDE-Build/releases) · [查看构建记录](https://github.com/tianzhisun/AP8220-LEDE-Build/actions) · [反馈问题](https://github.com/tianzhisun/AP8220-LEDE-Build/issues)
 
-**[首次刷机指南与分区工具](docs/AP8220-FLASH.md)** · 原装 128 MiB 测试机和扩容 512 MiB 生产机使用同一份 MIBIB 分区表。**NAND 超过 512 MiB 的设备不适用。**
+**[刷机说明与分区工具](docs/AP8220-FLASH.md)** · 原装 128 MiB 测试机和扩容 512 MiB 生产机使用同一份 MIBIB 分区表。**NAND 超过 512 MiB 的设备不适用。**
+
+已运行兼容 OpenWrt / LEDE 的设备可用 `sysupgrade.bin` 升级，无需更换 U-Boot。[第三方 Web U-Boot 参考](docs/AP8220-FLASH.md#第三方引导参考)仅供有经验的用户自行验证。
 
 ## 先选版本
 
