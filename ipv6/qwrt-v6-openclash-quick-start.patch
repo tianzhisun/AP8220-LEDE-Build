@@ -1,0 +1,20 @@
+Optional patch for the separately installed qwrt-v6 v2 helper.
+The firmware only ships the ppp6-up hook. This patch is not applied
+by the build. Keep site-specific NAT66 and profile settings local.
+
+OpenClash can reuse stale runtime YAML after a partial transition.
+Invalidate its quick-start marker before restarting in either direction,
+even when the UCI flags already match. Leave status and no-op paths alone.
+Test against a staged copy with patch -p1, then check sh -n qwrt-v6.
+
+--- a/qwrt-v6
++++ b/qwrt-v6
+@@ -60,6 +60,8 @@
+         rm -rf "$stage"
+         trap - EXIT
+     fi
++    # Force full YAML generation even when UCI already matches the target.
++    rm -f /tmp/openclash.change || fail "cannot invalidate OpenClash quick-start cache"
+     # This firmware's reload manual only rebuilds firewall rules.
+     "$oc_init" restart 8>&- >/dev/null 2>&1 || fail "OpenClash restart failed; check status"
+     tries=30
