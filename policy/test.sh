@@ -8,7 +8,7 @@ trap 'rm -rf -- "$TMP"' EXIT
 
 # Syntax check all scripts first.
 bash -n "$HERE/prepare.sh" "$HERE/verify.sh" "$HERE/test.sh"
-sh -n "$HERE/99-ap8220-apk-feeds" "$HERE/99-ap8220-coremark-cleanup"
+sh -n "$HERE/99-ap8220-apk-feeds" "$HERE/99-ap8220-coremark-cleanup" "$HERE/99-ap8220-system-tuning"
 
 # ---------------------------------------------------------------------------
 # Part 1: policy/prepare.sh positive, idempotent, and negative anchor tests
@@ -22,6 +22,7 @@ make_mock_tree() {
     "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/ui/zashboard" \
     "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/ui/metacubexd" \
     "$tree/package/custom/luci-app-openclash/root/etc/config" \
+    "$tree/package/custom/luci-app-openclash/root/etc/init.d" \
     "$tree/package/network/config/firewall4/patches"
 
   cat > "$tree/package/base-files/Makefile" <<'EOF'
@@ -43,6 +44,21 @@ EOF
   cat > "$tree/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh" <<'EOF'
 #!/bin/sh
 default_dashboard=$(uci_get_config "default_dashboard" || echo "metacubexd")
+EOF
+  cat > "$tree/package/custom/luci-app-openclash/root/etc/init.d/openclash" <<'EOF'
+#!/bin/sh
+openclash_v6_demo() {
+         nft 'add chain inet fw4 openclash_mangle_v6'
+         nft 'flush chain inet fw4 openclash_mangle_v6'
+         nft 'add rule inet fw4 openclash_mangle_v6 ip6 daddr @localnetwork6 counter return'
+         nft 'add rule inet fw4 openclash_mangle_v6 ct direction reply counter return'
+         if [ "$lan_ac_mode" = "1" ] && [ -n "$(uci_get_config "lan_ac_white_ips")" ] && [ -n "$(uci_get_config "lan_ac_white_macs")" ]; then
+            nft 'add rule inet fw4 openclash_mangle_v6 ether saddr != @lan_ac_white_macs ip6 saddr != @lan_ac_white_ipv6s counter return'
+         else
+            nft 'add rule inet fw4 openclash_mangle_v6 ether saddr != @lan_ac_white_macs counter return'
+            nft 'add rule inet fw4 openclash_mangle_v6 ip6 saddr != @lan_ac_white_ipv6s counter return'
+         fi
+}
 EOF
 
   cat > "$tree/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch" <<'EOF'
@@ -71,14 +87,17 @@ if grep -Fq 'FeedSourcesAppendAPK' "$MOCK_TREE/package/base-files/Makefile"; the
   exit 1
 fi
 cmp "$HERE/distfeeds.list" "$MOCK_TREE/package/base-files/files/etc/apk/repositories.d/distfeeds.list"
+cmp "$HERE/99-ap8220-tuning.conf" "$MOCK_TREE/package/base-files/files/etc/sysctl.d/99-ap8220-tuning.conf"
 test -x "$MOCK_TREE/package/base-files/files/etc/uci-defaults/99-ap8220-apk-feeds"
 test -x "$MOCK_TREE/package/base-files/files/etc/uci-defaults/99-ap8220-coremark-cleanup"
+test -x "$MOCK_TREE/package/base-files/files/etc/uci-defaults/99-ap8220-system-tuning"
 
-# Verify OpenClash dashboard & firewall4 BBR changes.
+# Verify OpenClash dashboard, local IPv6 TPROXY fix & firewall4 BBR changes.
 test ! -e "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/ui/metacubexd"
 test -s "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/ui/zashboard/index.html"
 grep -Fq "option default_dashboard 'zashboard'" "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/config/openclash"
 grep -Fq 'echo "zashboard"' "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh"
+grep -Fq 'OpenClash Local V6 Tproxy' "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/init.d/openclash"
 grep -Fq '+	option tcpcca		bbr' "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
 grep -Fq '+	config_get tcpcca "$1" tcpcca bbr' "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
 grep -Fq '+			tcpcca: [ "string", "bbr" ],' "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
@@ -87,11 +106,13 @@ grep -Fq '+			tcpcca: [ "string", "bbr" ],' "$MOCK_TREE/package/network/config/f
 cp "$MOCK_TREE/package/base-files/Makefile" "$TMP/Makefile.after1"
 cp "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/config/openclash" "$TMP/oc.cfg.after1"
 cp "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh" "$TMP/oc.yml.after1"
+cp "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/init.d/openclash" "$TMP/oc.init.after1"
 cp "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch" "$TMP/fw4.patch.after1"
 bash "$HERE/prepare.sh" "$MOCK_TREE"
 cmp "$TMP/Makefile.after1" "$MOCK_TREE/package/base-files/Makefile"
 cmp "$TMP/oc.cfg.after1" "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/config/openclash"
 cmp "$TMP/oc.yml.after1" "$MOCK_TREE/package/custom/luci-app-openclash/root/usr/share/openclash/yml_change.sh"
+cmp "$TMP/oc.init.after1" "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/init.d/openclash"
 cmp "$TMP/fw4.patch.after1" "$MOCK_TREE/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
 
 # Negative 1: missing base-files anchor must fail.
@@ -144,6 +165,15 @@ make_mock_tree "$MOCK_BAD_FW4"
 printf 'drifted patch\n' > "$MOCK_BAD_FW4/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
 if bash "$HERE/prepare.sh" "$MOCK_BAD_FW4" >/dev/null 2>&1; then
   echo "FAIL: prepare.sh should fail on drifted firewall4 tcpcca patch" >&2
+  exit 1
+fi
+
+# Negative 6: drifted OpenClash init script must fail.
+MOCK_BAD_OC="$TMP/openwrt-bad-oc-init"
+make_mock_tree "$MOCK_BAD_OC"
+printf '#!/bin/sh\n# drifted\n' > "$MOCK_BAD_OC/package/custom/luci-app-openclash/root/etc/init.d/openclash"
+if bash "$HERE/prepare.sh" "$MOCK_BAD_OC" >/dev/null 2>&1; then
+  echo "FAIL: prepare.sh should fail on drifted OpenClash init script" >&2
   exit 1
 fi
 
@@ -276,22 +306,48 @@ grep -Fxq '0 4 * * * /etc/coremark.sh' "$R_CRON_KEEP/etc/crontabs/root"
 grep -Fq 'crontabs/root: skipped-coremark-present' "$R_CRON_KEEP/log"
 
 # ---------------------------------------------------------------------------
+# Part 3b: 99-ap8220-system-tuning isolated fixture tests
+# ---------------------------------------------------------------------------
+mkdir -p "$TMP/sys-bin"
+cat > "$TMP/sys-bin/uci" <<'EOF'
+#!/bin/sh
+case "$2:$3" in
+  'get:system.@system[0].log_size') printf '%s\n' "${MOCK_LOG_SIZE:-}" ;;
+  set:*) printf '%s\n' "$3" >> "$UCI_OUT" ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$TMP/sys-bin/uci"
+for cur_size in '' 64 128 512 2048; do
+  : > "$TMP/sys-uci.out"
+  PATH="$TMP/sys-bin:$PATH" MOCK_LOG_SIZE="$cur_size" UCI_OUT="$TMP/sys-uci.out" sh "$HERE/99-ap8220-system-tuning"
+  case "$cur_size" in
+    ''|64|128) grep -Fxq 'system.@system[0].log_size=1024' "$TMP/sys-uci.out" ;;
+    *) test ! -s "$TMP/sys-uci.out" ;;
+  esac
+done
+
+# ---------------------------------------------------------------------------
 # Part 4: policy/verify.sh positive and negative rootfs verification tests
 # ---------------------------------------------------------------------------
 V_OK="$TMP/verify-ok"
 mkdir -p "$V_OK/etc/apk/repositories.d" "$V_OK/etc/apk/keys" \
-         "$V_OK/etc/uci-defaults" "$V_OK/usr/bin" "$V_OK/usr/share/rpcd/ucode" \
+         "$V_OK/etc/sysctl.d" "$V_OK/etc/uci-defaults" "$V_OK/usr/bin" \
+         "$V_OK/usr/share/rpcd/ucode" \
          "$V_OK/usr/share/openclash/ui/zashboard" "$V_OK/etc/config" \
          "$V_OK/etc/init.d" "$V_OK/usr/share/ucode"
 install -m 0755 /bin/true "$V_OK/usr/bin/apk"
 printf 'key\n' > "$V_OK/etc/apk/keys/openwrt-25.12.pem"
 cp "$HERE/distfeeds.list" "$V_OK/etc/apk/repositories.d/distfeeds.list"
 printf '# customfeeds\n' > "$V_OK/etc/apk/repositories.d/customfeeds.list"
+cp "$HERE/99-ap8220-tuning.conf" "$V_OK/etc/sysctl.d/99-ap8220-tuning.conf"
 install -m 0755 "$HERE/99-ap8220-apk-feeds" "$V_OK/etc/uci-defaults/99-ap8220-apk-feeds"
 install -m 0755 "$HERE/99-ap8220-coremark-cleanup" "$V_OK/etc/uci-defaults/99-ap8220-coremark-cleanup"
+install -m 0755 "$HERE/99-ap8220-system-tuning" "$V_OK/etc/uci-defaults/99-ap8220-system-tuning"
 printf "return { cpubench: readfile('/etc/bench.log') || '' };\n" > "$V_OK/usr/share/rpcd/ucode/luci"
 printf '<html>zashboard</html>\n' > "$V_OK/usr/share/openclash/ui/zashboard/index.html"
 printf "\toption default_dashboard 'zashboard'\n" > "$V_OK/etc/config/openclash"
+cp "$MOCK_TREE/package/custom/luci-app-openclash/root/etc/init.d/openclash" "$V_OK/etc/init.d/openclash"
 printf '#!/bin/sh\ndefault_dashboard=$(uci_get_config "default_dashboard" || echo "zashboard")\n' > "$V_OK/usr/share/openclash/yml_change.sh"
 printf "config defaults\n\toption tcpcca\t\tbbr\n" > "$V_OK/etc/config/firewall"
 printf '#!/bin/sh\nconfig_get tcpcca "$1" tcpcca bbr\n' > "$V_OK/etc/init.d/firewall"
@@ -348,10 +404,28 @@ if bash "$HERE/verify.sh" --rootfs-dir "$V_BAD_CCA" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Negative: unpatched OpenClash init script must fail.
+V_BAD_OC="$TMP/verify-bad-oc"
+cp -a "$V_OK" "$V_BAD_OC"
+grep -v 'OpenClash Local V6 Tproxy' "$V_OK/etc/init.d/openclash" > "$V_BAD_OC/etc/init.d/openclash"
+if bash "$HERE/verify.sh" --rootfs-dir "$V_BAD_OC" >/dev/null 2>&1; then
+  echo "FAIL: verify.sh should fail when OpenClash local IPv6 TPROXY rule is missing" >&2
+  exit 1
+fi
+
+# Negative: missing sysctl tuning must fail.
+V_BAD_SYSCTL="$TMP/verify-bad-sysctl"
+cp -a "$V_OK" "$V_BAD_SYSCTL"
+rm -f "$V_BAD_SYSCTL/etc/sysctl.d/99-ap8220-tuning.conf"
+if bash "$HERE/verify.sh" --rootfs-dir "$V_BAD_SYSCTL" >/dev/null 2>&1; then
+  echo "FAIL: verify.sh should fail when 99-ap8220-tuning.conf is missing" >&2
+  exit 1
+fi
+
 echo "option timeout 30" > "$V_OK/etc/config/rpcd"
 if bash "$HERE/verify.sh" --rootfs-dir "$V_OK" >/dev/null 2>&1; then
   echo "FAIL: accepted short rpcd timeout" >&2
   exit 1
 fi
 
-echo "All AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, rpcd 120s, firewall4 BBR) offline tests PASSED."
+echo "All AP8220 policy (APK feeds, CoreMark cleanup, sysctl & log_size tuning, OpenClash Zashboard + local IPv6 TPROXY, rpcd 120s, firewall4 BBR) offline tests PASSED."

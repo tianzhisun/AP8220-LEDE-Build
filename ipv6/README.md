@@ -9,6 +9,7 @@ if [ "$PPP_IPPARAM" = wan ] && [ -f /etc/qwrt-v6.off ]; then exit 0; fi
 ## Scope & Semantics
 
 - Only suppresses automatic `wan_6` (DHCPv6) derivation during PPP IPv6 callbacks when `PPP_IPPARAM=wan` and `/etc/qwrt-v6.off` exists (including a 0-byte empty file).
+- When `PPP_IPPARAM=wan` derives `wan_6`, forces `"peerdns": 0` on the dynamic `wan_6` interface so ISP IPv6 DNS servers are not injected into `dnsmasq` `resolv.conf.auto` while preserving IPv4 PPPoE `peerdns` and non-`wan` PPP interfaces untouched.
 - Preserves earlier PPP link-local status reporting (`proto_send_update`) and `/etc/ppp/ip-up.d/*` hooks.
 - Does not globally disable IPv6, rewrite WAN UCI settings, bundle `/etc/qwrt-v6.off` into the image, or alter non-`wan` PPP interfaces.
 - **Flag intent vs. live runtime state**:

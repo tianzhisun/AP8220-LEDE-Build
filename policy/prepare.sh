@@ -45,20 +45,26 @@ else:
     )
 PY
 
-# 2. Install managed comment-only distfeeds.list and safe keep-config uci-defaults scripts.
+# 2. Install managed comment-only distfeeds.list, sysctl tuning, and safe keep-config uci-defaults scripts.
 install -d "$OPENWRT_DIR/package/base-files/files/etc/apk/repositories.d"
+install -d "$OPENWRT_DIR/package/base-files/files/etc/sysctl.d"
 install -d "$OPENWRT_DIR/package/base-files/files/etc/uci-defaults"
 
 install -m 0644 "$HERE/distfeeds.list" \
   "$OPENWRT_DIR/package/base-files/files/etc/apk/repositories.d/distfeeds.list"
+install -m 0644 "$HERE/99-ap8220-tuning.conf" \
+  "$OPENWRT_DIR/package/base-files/files/etc/sysctl.d/99-ap8220-tuning.conf"
 install -m 0755 "$HERE/99-ap8220-apk-feeds" \
   "$OPENWRT_DIR/package/base-files/files/etc/uci-defaults/99-ap8220-apk-feeds"
 install -m 0755 "$HERE/99-ap8220-coremark-cleanup" \
   "$OPENWRT_DIR/package/base-files/files/etc/uci-defaults/99-ap8220-coremark-cleanup"
+install -m 0755 "$HERE/99-ap8220-system-tuning" \
+  "$OPENWRT_DIR/package/base-files/files/etc/uci-defaults/99-ap8220-system-tuning"
 
 # 3. Syntax-check installed scripts and ensure zero active repo URLs in managed distfeeds.list.
 sh -n "$OPENWRT_DIR/package/base-files/files/etc/uci-defaults/99-ap8220-apk-feeds"
 sh -n "$OPENWRT_DIR/package/base-files/files/etc/uci-defaults/99-ap8220-coremark-cleanup"
+sh -n "$OPENWRT_DIR/package/base-files/files/etc/uci-defaults/99-ap8220-system-tuning"
 if grep -Eq '^[[:space:]]*[^#[:space:]]' "$OPENWRT_DIR/package/base-files/files/etc/apk/repositories.d/distfeeds.list"; then
   echo "ERROR: Managed distfeeds.list must not contain active repository lines" >&2
   exit 1
@@ -69,15 +75,17 @@ OC_DIR="$OPENWRT_DIR/package/custom/luci-app-openclash"
 OC_UI_DIR="$OC_DIR/root/usr/share/openclash/ui"
 OC_CFG="$OC_DIR/root/etc/config/openclash"
 OC_YML_CHANGE="$OC_DIR/root/usr/share/openclash/yml_change.sh"
+OC_INIT="$OC_DIR/root/etc/init.d/openclash"
 
 test -s "$OC_UI_DIR/zashboard/index.html" || { echo "ERROR: OpenClash zashboard UI missing: $OC_UI_DIR/zashboard/index.html" >&2; exit 1; }
 test -f "$OC_CFG" || { echo "ERROR: OpenClash default config missing: $OC_CFG" >&2; exit 1; }
 test -f "$OC_YML_CHANGE" || { echo "ERROR: OpenClash yml_change.sh missing: $OC_YML_CHANGE" >&2; exit 1; }
+test -f "$OC_INIT" || { echo "ERROR: OpenClash init script missing: $OC_INIT" >&2; exit 1; }
 
 rm -rf "$OC_UI_DIR/metacubexd"
 test ! -e "$OC_UI_DIR/metacubexd"
 
-OC_CFG="$OC_CFG" OC_YML_CHANGE="$OC_YML_CHANGE" python3 - <<'PY'
+OC_CFG="$OC_CFG" OC_YML_CHANGE="$OC_YML_CHANGE" OC_INIT="$OC_INIT" python3 - <<'PY'
 from pathlib import Path
 import os
 
@@ -104,8 +112,26 @@ replace_exact(
     'default_dashboard=$(uci_get_config "default_dashboard" || echo "zashboard")',
     "OpenClash yml_change.sh default_dashboard fallback",
 )
+replace_exact(
+    Path(os.environ["OC_INIT"]),
+    (
+        "         nft 'add rule inet fw4 openclash_mangle_v6 ip6 daddr @localnetwork6 counter return'\n"
+        "         nft 'add rule inet fw4 openclash_mangle_v6 ct direction reply counter return'\n"
+        '         if [ "$lan_ac_mode" = "1" ] && [ -n "$(uci_get_config "lan_ac_white_ips")" ] && [ -n "$(uci_get_config "lan_ac_white_macs")" ]; then\n'
+    ),
+    (
+        "         nft 'add rule inet fw4 openclash_mangle_v6 ip6 daddr @localnetwork6 counter return'\n"
+        "         nft 'add rule inet fw4 openclash_mangle_v6 ct direction reply counter return'\n"
+        '         if [ "$router_self_proxy" = "1" ] && [ "$ipv6_mode" -eq 0 ]; then\n'
+        '            nft add rule inet fw4 openclash_mangle_v6 iifname \'"lo"\' meta mark "$PROXY_FWMARK" ip6 nexthdr tcp tproxy ip6 to :"$tproxy_port" counter accept comment \'"OpenClash Local V6 Tproxy"\'\n'
+        '         fi\n'
+        '         if [ "$lan_ac_mode" = "1" ] && [ -n "$(uci_get_config "lan_ac_white_ips")" ] && [ -n "$(uci_get_config "lan_ac_white_macs")" ]; then\n'
+    ),
+    "OpenClash init.d local IPv6 TPROXY loopback rule",
+)
 PY
 sh -n "$OC_YML_CHANGE"
+sh -n "$OC_INIT"
 
 # 5. Firewall4 TCP congestion control policy: default tcpcca to bbr (matching kmod-tcp-bbr).
 FW4_TCPCCA_PATCH="$OPENWRT_DIR/package/network/config/firewall4/patches/003-add-tcpcca-default-and-apply.patch"
@@ -144,4 +170,4 @@ if ! awk '$1 == "option" && $2 == "timeout" { n++; ok = ($3 == "30" || $3 == "12
 fi
 sed -i -E 's/^([[:space:]]*option[[:space:]]+timeout[[:space:]]+)30[[:space:]]*$/\1120/' "$rpcd_config"
 
-echo "Prepared AP8220 policy (APK feeds, CoreMark cleanup, OpenClash Zashboard-only, rpcd 120s, firewall4 BBR default)."
+echo "Prepared AP8220 policy (APK feeds, CoreMark cleanup, sysctl & log_size tuning, OpenClash Zashboard + local IPv6 TPROXY fix, rpcd 120s, firewall4 BBR default)."

@@ -11,7 +11,7 @@ TARGET="$OPENWRT_DIR/package/network/services/ppp/files/lib/netifd/ppp6-up"
 PATCH_FILE="$HERE/ppp6-up-wan-switch.patch"
 
 EXPECTED_ORIG_SHA256="6b09ba62b15a59bd27cc021bcdd229459f78440fd59a5ff82c5ef71e98fd9a19"
-EXPECTED_PATCHED_SHA256="e58604102b5c2e1968d4c9a76c42a3c5e54c259d70c93ebd33150f5ec2727418"
+EXPECTED_PATCHED_SHA256="91e8ff4caa909b96a45d867b61a590de9604db6cfbe45d107f27963f347aee49"
 
 test -f "$TARGET" || { echo "ERROR: ppp6-up source not found: $TARGET" >&2; exit 1; }
 test -f "$PATCH_FILE" || { echo "ERROR: patch file not found: $PATCH_FILE" >&2; exit 1; }
@@ -26,11 +26,13 @@ lines = path.read_text().splitlines()
 
 switch_line = 'if [ "$PPP_IPPARAM" = wan ] && [ -f /etc/qwrt-v6.off ]; then exit 0; fi'
 anchor_line = 'if [ -n "$AUTOIPV6" ]; then'
+peerdns_line = '\t\tjson_add_boolean peerdns 0'
 proto_line = 'proto_send_update "$PPP_IPPARAM"'
 ubus_line = '\tubus call network add_dynamic "$(json_dump)"'
 
 anchor_idxs = [i for i, l in enumerate(lines) if l == anchor_line]
 switch_idxs = [i for i, l in enumerate(lines) if l == switch_line]
+peerdns_idxs = [i for i, l in enumerate(lines) if l == peerdns_line]
 proto_idxs = [i for i, l in enumerate(lines) if l == proto_line]
 ubus_idxs = [i for i, l in enumerate(lines) if l == ubus_line]
 
@@ -38,12 +40,14 @@ if len(anchor_idxs) != 1:
     raise SystemExit(f"ERROR: Expected 1 AUTOIPV6 anchor in {path}, found {len(anchor_idxs)}")
 if len(switch_idxs) != 1:
     raise SystemExit(f"ERROR: Expected 1 switch guard in {path}, found {len(switch_idxs)}")
+if len(peerdns_idxs) != 1:
+    raise SystemExit(f"ERROR: Expected 1 wan peerdns=0 guard in {path}, found {len(peerdns_idxs)}")
 if len(proto_idxs) != 1 or len(ubus_idxs) != 1:
     raise SystemExit(f"ERROR: Missing expected proto_send_update or ubus add_dynamic line in {path}")
-if not (proto_idxs[0] < switch_idxs[0] == anchor_idxs[0] - 1 < ubus_idxs[0]):
+if not (proto_idxs[0] < switch_idxs[0] == anchor_idxs[0] - 1 < peerdns_idxs[0] < ubus_idxs[0]):
     raise SystemExit(
         f"ERROR: Incorrect line ordering in {path}: "
-        f"proto={proto_idxs[0]} switch={switch_idxs[0]} anchor={anchor_idxs[0]} ubus={ubus_idxs[0]}"
+        f"proto={proto_idxs[0]} switch={switch_idxs[0]} anchor={anchor_idxs[0]} peerdns={peerdns_idxs[0]} ubus={ubus_idxs[0]}"
     )
 PY
 }

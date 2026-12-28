@@ -196,13 +196,19 @@ EOF
     exit 1
   fi
 
-  # Case 2: wan, no flag, AUTOIPV6=1 -> identical to unpatched upstream.
+  # Case 2: wan, no flag, AUTOIPV6=1 -> identical to unpatched upstream except peerdns forced to 0 for wan_6.
   rm -f "$sim/etc/qwrt-v6.off"
   run_callback "$UPSTREAM_ORIG" "$sim" "$TMP/t2.orig" wan 1
   run_callback "$patched" "$sim" "$TMP/t2.patched" wan 1
-  diff -u "$TMP/t2.orig" "$TMP/t2.patched"
+  sed 's/"peerdns":1/"peerdns":0/g' "$TMP/t2.orig" > "$TMP/t2.expected"
+  diff -u "$TMP/t2.expected" "$TMP/t2.patched"
   grep -Fq 'ubus call network add_dynamic' "$TMP/t2.patched"
   grep -Fq '"name":"wan_6"' "$TMP/t2.patched"
+  grep -Fq '"peerdns":0' "$TMP/t2.patched"
+  if grep -Fq '"peerdns":1' "$TMP/t2.patched"; then
+    echo "FAIL [Case 2]: wan_6 must not inherit ISP IPv6 peerdns=1" >&2
+    exit 1
+  fi
 
   # Case 3: wan, AUTOIPV6="", with and without flag -> no add_dynamic, status preserved, matches upstream.
   run_callback "$UPSTREAM_ORIG" "$sim" "$TMP/t3.orig" wan ""
@@ -235,7 +241,7 @@ EOF
   # Case 7: Three-step toggle cycle (no flag -> create empty flag -> remove flag).
   rm -f "$sim/etc/qwrt-v6.off"
   run_callback "$patched" "$sim" "$TMP/t7.step1-off-absent" wan 1
-  diff -u "$TMP/t2.orig" "$TMP/t7.step1-off-absent"
+  diff -u "$TMP/t2.expected" "$TMP/t7.step1-off-absent"
 
   : > "$sim/etc/qwrt-v6.off"
   run_callback "$patched" "$sim" "$TMP/t7.step2-flag-created" wan 1
@@ -243,7 +249,7 @@ EOF
 
   rm -f "$sim/etc/qwrt-v6.off"
   run_callback "$patched" "$sim" "$TMP/t7.step3-flag-removed" wan 1
-  diff -u "$TMP/t2.orig" "$TMP/t7.step3-flag-removed"
+  diff -u "$TMP/t2.expected" "$TMP/t7.step3-flag-removed"
 
   echo "B2 behavioral matrix PASSED (7/7 scenarios verified against upstream control)."
 }

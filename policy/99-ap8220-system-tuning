@@ -1,0 +1,10 @@
+#!/bin/sh
+# AP8220 1 GiB RAM default: raise tiny 64/128 KiB log buffer to 1024 KiB
+# without overriding explicit custom user sizes.
+cur="$(uci -q get system.@system[0].log_size)"
+case "$cur" in
+	''|64|128)
+		uci -q set 'system.@system[0].log_size=1024' || exit 1
+		;;
+esac
+exit 0

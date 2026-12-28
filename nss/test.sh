@@ -22,6 +22,7 @@ uci() {
   case "$2:$3" in
     get:ecm.global.acceleration_engine) echo "$engine" ;;
     get:firewall.*.flow_offloading) echo "$flow" ;;
+    get:network.globals.packet_steering) echo "$ps_val" ;;
     set:*) echo "$3" >> "$tmp/changes" ;;
     *) return 1 ;;
   esac
@@ -34,14 +35,24 @@ rmmod() { rmdir "$tmp/sys/module/ecm"; }
 disable_bridge_filtering() { :; }
 mkdir -p "$tmp/sys/module" "$tmp/sys/kernel/debug/ecm/ecm_db"
 for engine in auto nss disabled; do
-  : > "$tmp/changes"
-  ( . files/etc/uci-defaults/zzzz-ap8220-nss )
-  if [ "$engine" = disabled ]; then
-    test ! -s "$tmp/changes"
-  else
-    grep -Fxq 'firewall.@defaults[0].flow_offloading=0' "$tmp/changes"
-    grep -Fxq 'firewall.@defaults[0].flow_offloading_hw=0' "$tmp/changes"
-  fi
+  for ps_val in '' 1 2 0; do
+    : > "$tmp/changes"
+    ( . files/etc/uci-defaults/zzzz-ap8220-nss )
+    if [ "$engine" = disabled ]; then
+      test ! -s "$tmp/changes"
+    else
+      grep -Fxq 'firewall.@defaults[0].flow_offloading=0' "$tmp/changes"
+      grep -Fxq 'firewall.@defaults[0].flow_offloading_hw=0' "$tmp/changes"
+      if [ "$ps_val" = '' ] || [ "$ps_val" = 1 ]; then
+        grep -Fxq 'network.globals.packet_steering=0' "$tmp/changes"
+      else
+        if grep -Fq 'network.globals.packet_steering=' "$tmp/changes"; then
+          echo "FAIL: explicit packet_steering=$ps_val must be preserved" >&2
+          exit 1
+        fi
+      fi
+    fi
+  done
 done
 flow=0 engine=auto expected=0
 start

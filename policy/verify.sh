@@ -49,11 +49,14 @@ if [[ -n "$SYSUPGRADE" ]]; then
   EXTRACT_PATHS=(
     etc/apk
     usr/bin/apk
+    etc/sysctl.d/99-ap8220-tuning.conf
     etc/uci-defaults/99-ap8220-apk-feeds
     etc/uci-defaults/99-ap8220-coremark-cleanup
+    etc/uci-defaults/99-ap8220-system-tuning
     usr/share/rpcd/ucode/luci
     usr/share/openclash/ui/zashboard/index.html
     etc/config/openclash
+    etc/init.d/openclash
     etc/config/rpcd
     usr/share/openclash/yml_change.sh
     etc/config/firewall
@@ -112,8 +115,11 @@ for repo_file in etc/apk/repositories etc/apk/repositories.d/*; do
   fi
 done
 
-# 4. Verify keep-config migration uci-defaults scripts.
-for script in 99-ap8220-apk-feeds 99-ap8220-coremark-cleanup; do
+# 4. Verify sysctl tuning and keep-config migration uci-defaults scripts.
+test -f etc/sysctl.d/99-ap8220-tuning.conf
+cmp "$HERE/99-ap8220-tuning.conf" etc/sysctl.d/99-ap8220-tuning.conf
+
+for script in 99-ap8220-apk-feeds 99-ap8220-coremark-cleanup 99-ap8220-system-tuning; do
   test -x "etc/uci-defaults/$script"
   cmp "$HERE/$script" "etc/uci-defaults/$script"
   sh -n "etc/uci-defaults/$script"
@@ -142,6 +148,23 @@ if grep -Fq 'default_dashboard=$(uci_get_config "default_dashboard" || echo "met
   echo "ERROR: OpenClash yml_change.sh fallback still points to metacubexd" >&2
   exit 1
 fi
+sh -n etc/init.d/openclash
+python3 - <<'PY'
+from pathlib import Path
+
+text = Path("etc/init.d/openclash").read_text()
+reply_marker = "nft 'add rule inet fw4 openclash_mangle_v6 ct direction reply counter return'"
+tproxy_marker = 'OpenClash Local V6 Tproxy'
+white_marker = "ip6 saddr != @lan_ac_white_ipv6s counter return"
+i_reply = text.find(reply_marker)
+i_tproxy = text.find(tproxy_marker)
+i_white = text.find(white_marker, i_reply if i_reply >= 0 else 0)
+if i_reply < 0 or i_tproxy < 0 or i_white < 0 or not (i_reply < i_tproxy < i_white):
+    raise SystemExit(
+        f"ERROR: OpenClash local IPv6 TPROXY loopback rule missing or misordered "
+        f"(reply={i_reply}, tproxy={i_tproxy}, white={i_white})"
+    )
+PY
 
 # 8. Verify firewall4 defaults tcpcca to bbr across config, init script, and fw4 schema.
 grep -Eq '^[[:space:]]*option[[:space:]]+tcpcca[[:space:]]+bbr[[:space:]]*$' etc/config/firewall
@@ -158,4 +181,4 @@ if ! awk '$1 == "option" && $2 == "timeout" { n++; ok = ($3 == "120" && NF == 3)
   exit 1
 fi
 
-echo "Verified APK policy (${#KEYS[@]} keys, 0 active feeds), CoreMark removal, OpenClash Zashboard-only, and rpcd 120s, firewall4 BBR default."
+echo "Verified APK policy (${#KEYS[@]} keys, 0 active feeds), CoreMark removal, sysctl & log_size tuning, OpenClash Zashboard + local IPv6 TPROXY fix, rpcd 120s, firewall4 BBR default."
