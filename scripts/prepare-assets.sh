@@ -119,7 +119,6 @@ $TITLE_PREFIX
 
 Source repository: $SOURCE_REPO
 Source commit: $SOURCE_SHA
-OpenClash: $OC_VERSION ($OPENCLASH_SHA; bundled UI: Zashboard only, metacubexd removed)
 Tailscale: $TS_VERSION (official ARM64, stripped, admin console updates enabled)
 Tailscale archive SHA256: $TS_HASH (OpenWrt service files: $TAILSCALE_SHA)
 Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
@@ -132,7 +131,7 @@ NSS ECM Auto is the default. Older Auto configurations migrate with fw4 flow off
 Select Qualcomm NSS ECM acceleration in LuCI Firewall to enable it. None disables ECM.
 Input fingerprint: $INPUTS_SHA
 ${MODE_LINE:+$MODE_LINE
-}Build candidate; runtime validation required. Mihomo core is not bundled.
+}Build candidate; runtime validation required.
 Workflow run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-tianzhisun/AP8220-LEDE-Build}/actions/runs/${GITHUB_RUN_ID:-local}
 
 Included firmware files:
@@ -165,8 +164,6 @@ Explicitly excluded apps & stacks:
 - Scheduled reboot / luci-app-autoreboot
 - UPnP / luci-app-upnp / miniupnpd-nftables
 - ARP binding / luci-app-arpbind
-- OpenClash bundled metacubexd UI (Zashboard kept as default)
-- SSR-Plus / xray-core / nping / 3proxy / microsocks / dns2tcp / ipt2socks
 - USB storage & external block filesystems (automount / block-mount / e2fsprogs / f2fs / usb-storage)
 EOF
 
