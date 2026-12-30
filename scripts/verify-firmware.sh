@@ -70,6 +70,7 @@ if os.environ['VARIANT'] == 'wifi':
     required['ipq-wifi-aliyun_ap8220'] = None
     wifi_prefixes = ()
 else:
+    required.update(dict.fromkeys(("kmod-wireguard", "wireguard-tools", "luci-proto-wireguard")))
     excluded.update({
         'ipq-wifi-aliyun_ap8220', 'wireless-regdb', 'iw', 'iw-full', 'iwinfo',
         'hostapd-common', 'kmod-cfg80211', 'kmod-mac80211', 'kmod-ath',
