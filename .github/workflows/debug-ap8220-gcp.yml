@@ -29,7 +29,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
   actions: read
 
 concurrency:
@@ -65,12 +64,14 @@ jobs:
       ipv6_sha: ${{ steps.check.outputs.ipv6_sha }}
     steps:
       - name: Determine checkout ref
+        env:
+          BUILD_REF: ${{ inputs.build_ref }}
         id: ref
         shell: bash
         run: |
-          REF="${{ inputs.build_ref }}"
+          REF="$BUILD_REF"
           if [[ -z "$REF" ]]; then
-            REF="${{ github.ref_name }}"
+            REF="$GITHUB_REF_NAME"
           fi
           echo "effective_ref=$REF" >> "$GITHUB_OUTPUT"
 
@@ -90,49 +91,11 @@ jobs:
             --workflow .github/workflows/debug-ap8220-gcp.yml \
             --event-name workflow_dispatch
 
-  start-runner:
-    name: Start GCP Spot VM
-    needs: check
-    if: github.actor == 'tianzhisun'
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Authenticate to Google Cloud (WIF)
-        uses: google-github-actions/auth@v2
-        with:
-          project_id: ${{ vars.GCP_PROJECT_ID }}
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - name: Start Spot VM instance
-        shell: bash
-        run: |
-          set -euo pipefail
-          ZONE="${{ vars.GCP_ZONE }}"
-          INSTANCE="${{ vars.GCP_INSTANCE_NAME }}"
-          PROJECT="${{ vars.GCP_PROJECT_ID }}"
-
-          for _ in $(seq 1 18); do
-            STATUS="$(gcloud compute instances describe "$INSTANCE" --project="$PROJECT" --zone="$ZONE" --format='value(status)')"
-            echo "Instance status: $STATUS"
-            if [[ "$STATUS" == "RUNNING" ]]; then
-              break
-            elif [[ "$STATUS" == "TERMINATED" || "$STATUS" == "STOPPED" ]]; then
-              gcloud compute instances start "$INSTANCE" --project="$PROJECT" --zone="$ZONE" --quiet
-              break
-            fi
-            sleep 5
-          done
-
-          STATUS="$(gcloud compute instances describe "$INSTANCE" --project="$PROJECT" --zone="$ZONE" --format='value(status)')"
-          echo "Final instance status: $STATUS"
-          test "$STATUS" = "RUNNING"
-          echo "Spot VM is RUNNING; waiting for gcp-ap8220-builder runner to connect."
-
   build:
     name: Build AP8220 on GCP (${{ inputs.variant }} / ${{ inputs.clean_mode }})
-    needs: [check, start-runner]
+    needs: check
     if: github.actor == 'tianzhisun'
-    runs-on: [self-hosted, Linux, X64, gcp-ap8220]
+    runs-on: [self-hosted, Linux, X64, gcp-ap8220-cycle]
     timeout-minutes: 75
     env:
       VARIANT: ${{ inputs.variant }}
@@ -159,6 +122,7 @@ jobs:
       CONFIGS_SHA: ${{ needs.check.outputs.configs_sha }}
       IPV6_SHA: ${{ needs.check.outputs.ipv6_sha }}
       PERSIST_ROOT: /srv/lede-work
+      CURL_OPTIONS: "--speed-limit 65536 --speed-time 30 --retry 0"
       CCACHE_DIR: /srv/lede-work/shared/ccache
       CCACHE_MAXSIZE: 4G
 
@@ -168,6 +132,19 @@ jobs:
         run: |
           set -euo pipefail
           TREE_BASE="$PERSIST_ROOT/trees/$VARIANT"
+          # On a small disk, keep downloads and ccache across variant changes.
+          case "$VARIANT" in
+            nowifi) other=wifi ;;
+            wifi) other=nowifi ;;
+            *) exit 1 ;;
+          esac
+          if [[ ! -d "$TREE_BASE/openwrt" && $(df -B1 --output=avail /srv/lede-work | tail -1) -lt 20401094656 ]]; then
+            other_tree="$PERSIST_ROOT/trees/$other"
+            if [[ -d "$other_tree/openwrt/.git" && ! -L "$other_tree" ]]; then
+              echo "Reclaiming the inactive $other build cache for $VARIANT"
+              rm -rf -- "$other_tree/openwrt" "$other_tree/state.env" "$other_tree/.dirty"
+            fi
+          fi
           mkdir -p "$TREE_BASE" "$PERSIST_ROOT/shared/dl" "$PERSIST_ROOT/shared/ccache"
           if [[ -d "$GITHUB_WORKSPACE/openwrt" && ! -d "$TREE_BASE/openwrt" ]]; then
             echo "Recovering stranded openwrt tree back to persistent store..."
@@ -526,25 +503,3 @@ jobs:
             du -sh "$PERSIST_ROOT/shared/"* "$PERSIST_ROOT/trees/"* 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-  stop-runner:
-    name: Stop GCP Spot VM
-    needs: [start-runner, build]
-    if: always() && github.actor == 'tianzhisun' && needs.start-runner.result != 'skipped'
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Authenticate to Google Cloud (WIF)
-        uses: google-github-actions/auth@v2
-        with:
-          project_id: ${{ vars.GCP_PROJECT_ID }}
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-
-      - name: Stop Spot VM instance
-        shell: bash
-        run: |
-          set -euo pipefail
-          gcloud compute instances stop "${{ vars.GCP_INSTANCE_NAME }}" \
-            --project="${{ vars.GCP_PROJECT_ID }}" \
-            --zone="${{ vars.GCP_ZONE }}" \
-            --quiet
