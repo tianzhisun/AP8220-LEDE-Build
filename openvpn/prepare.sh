@@ -22,14 +22,13 @@ cp -R "$here/clients/." "feeds/luci/$path/"
 python3 "$here/integrate.py" "$js"
 
 # The upstream shell handler treats CCD as a file, silently dropping directories.
-# Only patch the tested version. If upstream moves CCD to string options, leave it alone.
+# Patch only when the exact `file)` branch context matches (--fuzz=0). If upstream moves CCD to string options, leave it alone.
 cd feeds/packages/net/openvpn/files
 handler=lib/netifd/proto/openvpn.sh
 source usr/share/openvpn/openvpn.options
 if grep -qx client_config_dir <<< "$OPENVPN_PARAMS_FILE"; then
     if ! grep -Fq 'if [ "$f" = client_config_dir ]; then' "$handler"; then
-        echo "4a2c91609df425a94cfa5de16498cdb4e596715e79cfce1a65eeec1bd426a7c0  $handler" | sha256sum -c -
-        patch --batch --forward --fuzz=0 -p1 < "$here/ccd.patch"
+        patch --batch --forward --no-backup-if-mismatch --fuzz=0 -p1 < "$here/ccd.patch"
     fi
     grep -Fq 'if [ "$f" = client_config_dir ]; then' "$handler"
     grep -Fq '[ -d "$v" ] || continue' "$handler"
