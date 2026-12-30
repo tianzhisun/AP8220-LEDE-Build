@@ -101,5 +101,10 @@ bash nss/verify.sh "$SYSUPGRADE"
 bash tailscale/verify.sh "$SYSUPGRADE"
 bash policy/verify.sh "$SYSUPGRADE"
 if [[ "$VARIANT" == "nowifi" ]]; then
+  rootfs="$(mktemp)"
+  trap 'rm -f "$rootfs"' EXIT
+  tar -xOf "$SYSUPGRADE" sysupgrade-aliyun_ap8220/root > "$rootfs"
+  unsquashfs -cat "$rootfs" usr/share/luci/menu.d/luci-proto-wireguard.json |
+    cmp - wireguard/luci-proto-wireguard.json
   bash ram97/verify.sh "$SYSUPGRADE" "$DTB_OUT"
 fi

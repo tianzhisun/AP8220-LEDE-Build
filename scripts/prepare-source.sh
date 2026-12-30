@@ -130,6 +130,13 @@ bash "$REPO_ROOT/tailscale/prepare.sh"
 ./scripts/feeds update -i packages luci
 ./scripts/feeds install -a
 
+# Put WireGuard status after OpenVPN in the NoWiFi VPN menu.
+if [[ "$VARIANT" == "nowifi" ]]; then
+  menu=package/feeds/luci/luci-proto-wireguard/root/usr/share/luci/menu.d/luci-proto-wireguard.json
+  test -f "$menu"
+  install -m 0644 "$REPO_ROOT/wireguard/luci-proto-wireguard.json" "$menu"
+fi
+
 # 6. Verify versions and feed symlinks, then write package-sources.txt.
 version() { sed -nE 's/^PKG_VERSION[[:space:]]*:?=[[:space:]]*([^[:space:]]+).*/\1/p' "$1"; }
 TS_VERSION="$(version feeds/packages/net/tailscale-official/Makefile)"
