@@ -132,6 +132,8 @@ bash "$REPO_ROOT/tailscale/prepare.sh"
 
 # Put WireGuard status after OpenVPN in the NoWiFi VPN menu.
 if [[ "$VARIANT" == "nowifi" ]]; then
+  install -Dm755 "$REPO_ROOT/vnstat/95-ap8220-vnstat" files/etc/uci-defaults/95-ap8220-vnstat
+  install -Dm644 "$REPO_ROOT/vnstat/ap8220-vnstat" files/lib/upgrade/keep.d/ap8220-vnstat
   menu=package/feeds/luci/luci-proto-wireguard/root/usr/share/luci/menu.d/luci-proto-wireguard.json
   test -f "$menu"
   install -m 0644 "$REPO_ROOT/wireguard/luci-proto-wireguard.json" "$menu"

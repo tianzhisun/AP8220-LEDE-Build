@@ -90,7 +90,7 @@ fi
 if [[ "$VARIANT" == "wifi" ]]; then
   grep -q '^CONFIG_PACKAGE_ipq-wifi-aliyun_ap8220=y$' .config
 else
-  for pkg in kmod-wireguard wireguard-tools luci-proto-wireguard; do
+  for pkg in kmod-wireguard wireguard-tools luci-proto-wireguard vnstat2 vnstati2 luci-app-vnstat2; do
     grep -Fxq "CONFIG_PACKAGE_${pkg}=y" .config || { echo "Missing NoWiFi package: $pkg" >&2; exit 1; }
   done
   grep -q '^CONFIG_PACKAGE_libiwinfo=y$' .config
