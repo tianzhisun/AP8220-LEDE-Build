@@ -132,6 +132,7 @@ bash "$REPO_ROOT/tailscale/prepare.sh"
 
 # Put WireGuard status after OpenVPN in the NoWiFi VPN menu.
 if [[ "$VARIANT" == "nowifi" ]]; then
+  install -Dm600 "$REPO_ROOT/vnstat/vnstat.conf" files/etc/vnstat.conf
   install -Dm755 "$REPO_ROOT/vnstat/95-ap8220-vnstat" files/etc/uci-defaults/95-ap8220-vnstat
   install -Dm755 "$REPO_ROOT/vnstat/96-ap8220-apinger" files/etc/uci-defaults/96-ap8220-apinger
   install -Dm644 "$REPO_ROOT/vnstat/95-vnstat-wan" files/etc/hotplug.d/iface/95-vnstat-wan
