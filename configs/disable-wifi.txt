@@ -1,0 +1,5 @@
+PACKAGE_block-mount
+PACKAGE_kmod-scsi-core
+PACKAGE_kmod-usb-storage
+PACKAGE_kmod-usb-storage-uas
+PACKAGE_kmod-fs-ext4

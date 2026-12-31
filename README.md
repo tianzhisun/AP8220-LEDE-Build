@@ -167,7 +167,7 @@ apk update
 与常见 Lean LEDE 固件相比，本仓库在 [configs/disable-common.txt](configs/disable-common.txt) 中主动移除了以下默认组件，无法在路由器上直接用单条命令开启；如需使用，请按文末说明 Fork 仓库修改配置后自行编译：
 
 - **常用插件与服务**：`CoreMark` 定时跑分（保留配置升级时也会自动清理旧的 `0 4 * * * /etc/coremark.sh` 计划任务）、动态域名 `DDNS`、`UPnP`（`miniupnpd`）、流量统计（`nlbwmon` / `bandwidthd`）、网络唤醒 `WOL`、`ARP 绑定`、定时重启（`autoreboot`）、`FTP`（`vsftpd`）。
-- **USB 存储与外接文件系统栈**：`automount`、`block-mount`、`usb-storage` 及 `ext4`/`exfat`/`ntfs3`/`vfat`/`f2fs` 驱动（AP8220 仅使用板载 NAND/UBI）。
+- **USB 存储**：NoWiFi 保留 block-mount、USB 大容量存储、UAS 和 ext4。WiFi 仍排除这些组件。NoWiFi 另含 vnStat 2（pppoe-wan，每 30 分钟落盘）和 apinger（默认关闭）。
 
 ## 其他针对 AP8220 的调整
 

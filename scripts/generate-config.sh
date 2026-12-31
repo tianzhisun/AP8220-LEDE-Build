@@ -39,6 +39,8 @@ def load_list(path: Path) -> list[str]:
 disable = load_list(repo_root / "configs/disable-common.txt")
 if variant == "nowifi":
     disable.extend(load_list(repo_root / "configs/disable-nowifi.txt"))
+else:
+    disable.extend(load_list(repo_root / "configs/disable-wifi.txt"))
 
 for opt in disable:
     pattern = re.compile(rf'^(?:CONFIG_{re.escape(opt)}=[ym]|# CONFIG_{re.escape(opt)} is not set)\n?', re.M)
@@ -112,6 +114,8 @@ for line in Path(".config").read_text().splitlines():
 lists = [repo_root / "configs/disable-common.txt"]
 if variant == "nowifi":
     lists.append(repo_root / "configs/disable-nowifi.txt")
+else:
+    lists.append(repo_root / "configs/disable-wifi.txt")
 
 bad = []
 for p in lists:
