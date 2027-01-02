@@ -128,6 +128,7 @@ bash "$REPO_ROOT/openvpn/prepare.sh" /tmp/openwrt-tailscale-luci "$OPENVPN_LUCI_
 bash "$REPO_ROOT/tailscale/prepare.sh"
 
 ./scripts/feeds update -i packages luci
+install -Dm644 "$REPO_ROOT/openvpn/990-dco-reuse.patch" feeds/packages/net/openvpn/patches/990-dco-reuse.patch
 # TestAP only: use the upstream driver, never the out-of-tree backport.
 sed -i "s/kmod-ovpn-backports/kmod-ovpn/g" feeds/packages/net/openvpn/Makefile
 ./scripts/feeds install -a

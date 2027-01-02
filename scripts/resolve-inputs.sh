@@ -35,7 +35,7 @@ fi
 # Track only the relevant package paths, not every packages-feed commit.
 OPENCLASH_SHA="$(git ls-remote https://github.com/vernesong/OpenClash.git refs/heads/master | awk '{print $1}')"
 TAILSCALE_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/tailscale&per_page=1' --jq '.[0].sha')"
-OPENVPN_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/openvpn&per_page=1' --jq '.[0].sha')"
+OPENVPN_SHA=60ef16fb214e6ed665cfa18244ddab0e79681209
 OPENVPN_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=master&path=protocols/luci-proto-openvpn&per_page=1' --jq '.[0].sha')"
 TAILSCALE_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=openwrt-25.12&path=applications/luci-app-tailscale-community&per_page=1' --jq '.[0].sha')"
 
