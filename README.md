@@ -34,7 +34,7 @@
 | fw4 流量分载 / `packet_steering` | 启用 NSS ECM 时默认关闭 | 防火墙软件/硬件分载与数据包引导显示关闭 | 可（LuCI 切换或 UCI 命令） |
 | TCP 拥塞控制 / 日志 / `rpcd` / `sysctl` | `bbr` / `1024 KiB` / `120s` / 内置网络调优 | 与上游默认值（`cubic` / `64 KiB` / `30s`）不同 | 可（UCI 或删改配置文件） |
 | LuCI HTTPS（`luci-ssl`） | 未内置，仅开放 HTTP | `https://` 无法访问管理页 | 需改配置重编 |
-| OpenVPN DCO | 编译期关闭（使用用户态 TUN） | 使用普通 `tun` 接口而非内核 DCO | 需改配置重编 |
+| OpenVPN DCO | NoWiFi 含原生 `kmod-ovpn`，WiFi 使用用户态 TUN | NoWiFi 支持复用已有的同模式 ovpn 接口 | 保留配置升级后 `disable_dco=1` 仍有效 |
 | NoWiFi 版无线 / 精简掉的插件 | 编译期移除（详见下方列表） | 无无线菜单，或缺少 DDNS/UPnP/USB 存储等 | 换刷 WiFi 版或 Fork 重编 |
 
 ### 1. APK 公共软件源默认关闭
@@ -135,7 +135,7 @@ apk update
 
 ### 4. OpenVPN 与 Tailscale 的默认行为
 
-- **OpenVPN**：采用 `openvpn-openssl` + `luci-proto-openvpn`（菜单位于 **VPN → OpenVPN**），已集成 CCD 目录支持；编译期**关闭了 DCO 内核加速**（使用用户态 TUN，避免与 NSS 耦合）。如需 DCO 需修改 [configs/base.config](configs/base.config) 重新编译。
+- **OpenVPN**：采用 `openvpn-openssl` 和 `luci-proto-openvpn`，支持 CCD 目录。NoWiFi 版集成 Linux 原生 DCO 和 [OpenVPN 既有接口复用补丁](https://gerrit.openvpn.net/c/openvpn/+/1734)（PS7，适配 2.7.10）。建议固定设备名，例如 `tun0`。已有配置中的 `disable_dco=1` 会继续关闭加速。WiFi 版保留用户态 TUN。
 - **Tailscale**：采用官方 ARM64 精简二进制 + `luci-app-tailscale-community`，默认在 `/etc/init.d/tailscale` 中设置 `TS_ALLOW_ADMIN_CONSOLE_REMOTE_UPDATE=true`，允许在 Tailscale 管理台手动触发远程更新（非无人值守自动更新，详见 [Tailscale 说明](tailscale/README.md)）。如希望关闭控制台远程更新，可执行（升级固件后需重新执行）：
 
   ```sh

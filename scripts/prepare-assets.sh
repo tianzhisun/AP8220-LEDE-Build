@@ -75,6 +75,8 @@ cp "$TARGET_DIR"/*.manifest "$ASSETS_DIR/"
 echo "$SOURCE_SHA" > "$ASSETS_DIR/lede-source-commit.txt"
 cp "$REPO_ROOT/package-sources.txt" "$ASSETS_DIR/"
 
+DCO_INFO="DCO disabled"
+if [[ "$VARIANT" == "nowifi" ]]; then DCO_INFO="native DCO support with OpenVPN Gerrit 1734 PS7"; fi
 if [[ "$VARIANT" == "nowifi" ]]; then
   test -s "$DTB_SRC" || { echo "ERROR: Verified ram97.dtb missing at $DTB_SRC" >&2; exit 1; }
   cp "$DTB_SRC" "$ASSETS_DIR/ram97.dtb"
@@ -123,7 +125,7 @@ Tailscale: $TS_VERSION (official ARM64, stripped, admin console updates enabled)
 Tailscale archive SHA256: $TS_HASH (OpenWrt service files: $TAILSCALE_SHA)
 Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
 OpenVPN LuCI: luci-proto-openvpn ($OPENVPN_LUCI_SHA; openwrt/luci master), VPN > OpenVPN
-OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, TestAP DCO enabled, CCD directory patch applied
+OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, $DCO_INFO, CCD directory patch applied
 AP8220 QCA8081: 10 ms reset deassertion delay on both PHYs
 Firewall4 TCP congestion control default: bbr (matches kmod-tcp-bbr)
 WAN PPP IPv6 auto-derive switch: /lib/netifd/ppp6-up honors /etc/qwrt-v6.off (flag not bundled by default)

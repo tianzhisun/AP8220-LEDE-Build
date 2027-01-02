@@ -39,7 +39,6 @@ required = {
     'openvpn-openssl': os.environ['OVPN_VERSION'],
     'luci-proto-openvpn': None,
     'kmod-tun': None,
-    'kmod-ovpn': None,
     'firewall4': None,
     'dnsmasq-full': None,
     'kmod-nft-tproxy': None,
@@ -71,7 +70,7 @@ if os.environ['VARIANT'] == 'wifi':
     required['ipq-wifi-aliyun_ap8220'] = None
     wifi_prefixes = ()
 else:
-    required.update(dict.fromkeys(("kmod-wireguard", "wireguard-tools", "luci-proto-wireguard", "vnstat2", "vnstati2", "luci-app-vnstat2")))
+    required.update(dict.fromkeys(("kmod-ovpn", "kmod-wireguard", "wireguard-tools", "luci-proto-wireguard", "vnstat2", "vnstati2", "luci-app-vnstat2")))
     storage = {"block-mount", "kmod-scsi-core", "kmod-usb-storage", "kmod-usb-storage-uas", "kmod-fs-ext4"}
     excluded.difference_update(storage)
     required.update(dict.fromkeys(storage | {"luci-app-apinger", "apinger", "apinger-rrd"}))
@@ -110,10 +109,10 @@ if [[ "$VARIANT" == "nowifi" ]]; then
   tar -xOf "$SYSUPGRADE" sysupgrade-aliyun_ap8220/root > "$rootfs"
   unsquashfs -cat "$rootfs" usr/share/luci/menu.d/luci-proto-wireguard.json |
     cmp - wireguard/luci-proto-wireguard.json
+  unsquashfs -cat "$rootfs" usr/sbin/openvpn | LC_ALL=C grep -aF "DCO: existing interface" >/dev/null
   unsquashfs -cat "$rootfs" etc/uci-defaults/95-ap8220-vnstat | cmp - vnstat/95-ap8220-vnstat
   unsquashfs -cat "$rootfs" etc/uci-defaults/96-ap8220-apinger | cmp - vnstat/96-ap8220-apinger
   unsquashfs -cat "$rootfs" etc/hotplug.d/iface/95-vnstat-wan | cmp - vnstat/95-vnstat-wan
   unsquashfs -cat "$rootfs" lib/upgrade/keep.d/ap8220-vnstat | cmp - vnstat/ap8220-vnstat
   bash ram97/verify.sh "$SYSUPGRADE" "$DTB_OUT"
 fi
-

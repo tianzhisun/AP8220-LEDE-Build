@@ -26,7 +26,7 @@ test -f "$WORKFLOW_FILE" || { echo "ERROR: workflow file not found: $WORKFLOW_FI
 SOURCE_REPO="https://github.com/coolsnowwolf/lede.git"
 SOURCE_BRANCH="master"
 
-LATEST_SHA=326cb3300d868af4c85c48cdcbb1db6b0f414558
+LATEST_SHA="$(git ls-remote "$SOURCE_REPO" "refs/heads/$SOURCE_BRANCH" | awk '{print $1}')"
 if [[ ! "$LATEST_SHA" =~ ^[0-9a-f]{40}$ ]]; then
   echo "ERROR: cannot get latest Lean source commit." >&2
   exit 1
@@ -35,7 +35,7 @@ fi
 # Track only the relevant package paths, not every packages-feed commit.
 OPENCLASH_SHA="$(git ls-remote https://github.com/vernesong/OpenClash.git refs/heads/master | awk '{print $1}')"
 TAILSCALE_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/tailscale&per_page=1' --jq '.[0].sha')"
-OPENVPN_SHA=60ef16fb214e6ed665cfa18244ddab0e79681209
+OPENVPN_SHA="$(gh api 'repos/openwrt/packages/commits?sha=master&path=net/openvpn&per_page=1' --jq '.[0].sha')"
 OPENVPN_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=master&path=protocols/luci-proto-openvpn&per_page=1' --jq '.[0].sha')"
 TAILSCALE_LUCI_SHA="$(gh api 'repos/openwrt/luci/commits?sha=openwrt-25.12&path=applications/luci-app-tailscale-community&per_page=1' --jq '.[0].sha')"
 
