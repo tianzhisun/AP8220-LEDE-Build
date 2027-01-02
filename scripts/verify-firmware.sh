@@ -110,6 +110,7 @@ if [[ "$VARIANT" == "nowifi" ]]; then
   unsquashfs -cat "$rootfs" usr/share/luci/menu.d/luci-proto-wireguard.json |
     cmp - wireguard/luci-proto-wireguard.json
   unsquashfs -cat "$rootfs" usr/sbin/openvpn | LC_ALL=C grep -aF "DCO: existing interface" >/dev/null
+  unsquashfs -cat "$rootfs" etc/vnstat.conf | cmp - vnstat/vnstat.conf
   unsquashfs -cat "$rootfs" etc/uci-defaults/95-ap8220-vnstat | cmp - vnstat/95-ap8220-vnstat
   unsquashfs -cat "$rootfs" etc/uci-defaults/96-ap8220-apinger | cmp - vnstat/96-ap8220-apinger
   unsquashfs -cat "$rootfs" etc/hotplug.d/iface/95-vnstat-wan | cmp - vnstat/95-vnstat-wan
