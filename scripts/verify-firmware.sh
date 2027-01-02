@@ -39,6 +39,7 @@ required = {
     'openvpn-openssl': os.environ['OVPN_VERSION'],
     'luci-proto-openvpn': None,
     'kmod-tun': None,
+    'kmod-ovpn': None,
     'firewall4': None,
     'dnsmasq-full': None,
     'kmod-nft-tproxy': None,
@@ -116,4 +117,3 @@ if [[ "$VARIANT" == "nowifi" ]]; then
   bash ram97/verify.sh "$SYSUPGRADE" "$DTB_OUT"
 fi
 
-grep -Fxq CONFIG_OVPN=y "$REPO_ROOT"/openwrt/build_dir/target-*/linux-qualcommax_ipq807x/linux-6.18.71/.config

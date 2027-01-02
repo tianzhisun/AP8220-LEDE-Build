@@ -85,6 +85,8 @@ for pkg in \
 done
 
 grep -Fxq CONFIG_OPENVPN_openssl_ENABLE_DCO=y .config
+grep -Fxq CONFIG_OVPN_IN_TREE=y .config
+grep -Fxq CONFIG_PACKAGE_kmod-ovpn=y .config
 if grep -Eq '^CONFIG_PACKAGE_luci-app-openvpn=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
   echo "ERROR: Unexpected OpenVPN variant" >&2
   exit 1

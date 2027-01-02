@@ -129,10 +129,7 @@ bash "$REPO_ROOT/tailscale/prepare.sh"
 
 ./scripts/feeds update -i packages luci
 # TestAP only: use the upstream driver, never the out-of-tree backport.
-sed -i "/kmod-ovpn-backports/d" feeds/packages/net/openvpn/Makefile
-kcfg=target/linux/qualcommax/config-6.18
-sed -i "/CONFIG_OVPN[ =]/d" "$kcfg"
-echo CONFIG_OVPN=y >> "$kcfg"
+sed -i "s/kmod-ovpn-backports/kmod-ovpn/g" feeds/packages/net/openvpn/Makefile
 ./scripts/feeds install -a
 
 # Put WireGuard status after OpenVPN in the NoWiFi VPN menu.
