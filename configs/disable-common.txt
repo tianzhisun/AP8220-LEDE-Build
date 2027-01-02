@@ -59,18 +59,13 @@ PACKAGE_ipt2socks
 
 # Unused USB storage and external block filesystem stack (AP8220 runs NAND/UBI only).
 PACKAGE_automount
-PACKAGE_block-mount
 PACKAGE_e2fsprogs
 PACKAGE_f2fsck
 PACKAGE_mkf2fs
 PACKAGE_losetup
 PACKAGE_kmod-loop
-PACKAGE_kmod-scsi-core
-PACKAGE_kmod-usb-storage
 PACKAGE_kmod-usb-storage-extras
-PACKAGE_kmod-usb-storage-uas
 PACKAGE_kmod-fs-exfat
-PACKAGE_kmod-fs-ext4
 PACKAGE_kmod-fs-ntfs3
 PACKAGE_kmod-fs-vfat
 PACKAGE_kmod-nls-cp437

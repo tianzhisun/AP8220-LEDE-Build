@@ -164,7 +164,7 @@ Explicitly excluded apps & stacks:
 - Scheduled reboot / luci-app-autoreboot
 - UPnP / luci-app-upnp / miniupnpd-nftables
 - ARP binding / luci-app-arpbind
-- USB storage & external block filesystems (automount / block-mount / e2fsprogs / f2fs / usb-storage)
+- Extra USB tools and filesystems (NoWiFi includes block-mount, USB storage, UAS and ext4)
 EOF
 
 echo "=== Prepared release assets ==="

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Keep existing choices on subsequent upgrades.
+mkdir -p /etc/vnstat-data || exit 1
+if ! uci -q get 'vnstat.@vnstat[0].interface' >/dev/null; then
+    uci add_list 'vnstat.@vnstat[0].interface=pppoe-wan' && uci commit vnstat || exit 1
+fi
+if cmp -s /rom/etc/vnstat.conf /etc/vnstat.conf; then
+    sed -i -e "/^DatabaseDir[[:space:]]/d" -e "/^SaveInterval[[:space:]]/d" -e "/^MonthlyMonths[[:space:]]/d" /etc/vnstat.conf || exit 1
+fi
+for entry in 'DatabaseDir "/etc/vnstat-data"' 'SaveInterval 30' 'MonthlyMonths 120'; do
+    grep -Eq "^[[:space:]]*${entry%% *}[[:space:]]" /etc/vnstat.conf ||
+        echo "$entry" >> /etc/vnstat.conf || exit 1
+done
+exit 0

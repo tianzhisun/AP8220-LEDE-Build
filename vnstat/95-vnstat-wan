@@ -1,0 +1,6 @@
+# PPPoE may appear after vnstatd starts on a cold boot.
+if [ "$ACTION" = ifup ] && [ "$INTERFACE" = wan ] && [ "$DEVICE" = pppoe-wan ] &&
+   /etc/init.d/vnstat enabled &&
+   uci -q get 'vnstat.@vnstat[0].interface' | grep -qw pppoe-wan; then
+    /etc/init.d/vnstat reload
+fi

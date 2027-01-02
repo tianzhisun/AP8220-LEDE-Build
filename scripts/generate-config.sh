@@ -39,6 +39,8 @@ def load_list(path: Path) -> list[str]:
 disable = load_list(repo_root / "configs/disable-common.txt")
 if variant == "nowifi":
     disable.extend(load_list(repo_root / "configs/disable-nowifi.txt"))
+else:
+    disable.extend(load_list(repo_root / "configs/disable-wifi.txt"))
 
 for opt in disable:
     pattern = re.compile(rf'^(?:CONFIG_{re.escape(opt)}=[ym]|# CONFIG_{re.escape(opt)} is not set)\n?', re.M)
@@ -91,7 +93,7 @@ fi
 if [[ "$VARIANT" == "wifi" ]]; then
   grep -q '^CONFIG_PACKAGE_ipq-wifi-aliyun_ap8220=y$' .config
 else
-  for pkg in kmod-wireguard wireguard-tools luci-proto-wireguard; do
+  for pkg in kmod-wireguard wireguard-tools luci-proto-wireguard vnstat2 vnstati2 luci-app-vnstat2; do
     grep -Fxq "CONFIG_PACKAGE_${pkg}=y" .config || { echo "Missing NoWiFi package: $pkg" >&2; exit 1; }
   done
   grep -q '^CONFIG_PACKAGE_libiwinfo=y$' .config
@@ -113,6 +115,8 @@ for line in Path(".config").read_text().splitlines():
 lists = [repo_root / "configs/disable-common.txt"]
 if variant == "nowifi":
     lists.append(repo_root / "configs/disable-nowifi.txt")
+else:
+    lists.append(repo_root / "configs/disable-wifi.txt")
 
 bad = []
 for p in lists:

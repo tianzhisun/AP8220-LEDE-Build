@@ -1,0 +1,5 @@
+#!/bin/sh
+if ! uci -q get apinger.wan.enabled >/dev/null; then
+    uci set apinger.wan.enabled=0 && uci commit apinger || exit 1
+fi
+exit 0
