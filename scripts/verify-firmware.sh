@@ -108,3 +108,5 @@ if [[ "$VARIANT" == "nowifi" ]]; then
     cmp - wireguard/luci-proto-wireguard.json
   bash ram97/verify.sh "$SYSUPGRADE" "$DTB_OUT"
 fi
+
+grep -Fxq CONFIG_OVPN=y "$REPO_ROOT"/openwrt/build_dir/target-*/linux-qualcommax_ipq807x/linux-6.18.71/.config

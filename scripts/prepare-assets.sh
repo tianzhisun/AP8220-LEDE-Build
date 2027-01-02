@@ -123,7 +123,7 @@ Tailscale: $TS_VERSION (official ARM64, stripped, admin console updates enabled)
 Tailscale archive SHA256: $TS_HASH (OpenWrt service files: $TAILSCALE_SHA)
 Tailscale LuCI: luci-app-tailscale-community ($TAILSCALE_LUCI_SHA; openwrt/luci openwrt-25.12)
 OpenVPN LuCI: luci-proto-openvpn ($OPENVPN_LUCI_SHA; openwrt/luci master), VPN > OpenVPN
-OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, DCO disabled at build time, CCD directory patch applied
+OpenVPN: $OVPN_VERSION ($OPENVPN_SHA), OpenSSL, TestAP DCO enabled, CCD directory patch applied
 AP8220 QCA8081: 10 ms reset deassertion delay on both PHYs
 Firewall4 TCP congestion control default: bbr (matches kmod-tcp-bbr)
 WAN PPP IPv6 auto-derive switch: /lib/netifd/ppp6-up honors /etc/qwrt-v6.off (flag not bundled by default)

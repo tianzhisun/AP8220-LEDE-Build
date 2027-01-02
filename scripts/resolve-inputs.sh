@@ -26,7 +26,7 @@ test -f "$WORKFLOW_FILE" || { echo "ERROR: workflow file not found: $WORKFLOW_FI
 SOURCE_REPO="https://github.com/coolsnowwolf/lede.git"
 SOURCE_BRANCH="master"
 
-LATEST_SHA="$(git ls-remote "$SOURCE_REPO" "refs/heads/$SOURCE_BRANCH" | awk '{print $1}')"
+LATEST_SHA=326cb3300d868af4c85c48cdcbb1db6b0f414558
 if [[ ! "$LATEST_SHA" =~ ^[0-9a-f]{40}$ ]]; then
   echo "ERROR: cannot get latest Lean source commit." >&2
   exit 1

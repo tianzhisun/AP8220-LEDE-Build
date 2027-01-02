@@ -82,8 +82,9 @@ for pkg in \
   grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config || { echo "ERROR: Missing required config: $pkg" >&2; exit 1; }
 done
 
-if grep -Eq '^CONFIG_PACKAGE_luci-app-openvpn=y|^CONFIG_OPENVPN_openssl_ENABLE_DCO=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
-  echo "ERROR: Unexpected OpenVPN variant or DCO enabled" >&2
+grep -Fxq CONFIG_OPENVPN_openssl_ENABLE_DCO=y .config
+if grep -Eq '^CONFIG_PACKAGE_luci-app-openvpn=y|^CONFIG_PACKAGE_openvpn-(mbedtls|wolfssl)=y' .config; then
+  echo "ERROR: Unexpected OpenVPN variant" >&2
   exit 1
 fi
 
